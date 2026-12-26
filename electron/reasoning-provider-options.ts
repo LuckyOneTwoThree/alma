@@ -15,7 +15,7 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
 
-export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
     return typeof value === 'string' && (REASONING_EFFORT_VALUES as readonly string[]).includes(value);
@@ -180,6 +180,7 @@ export function getAnthropicThinkingOptions(modelId: string, effort: string): JS
 /** Effort string for OpenAI-style `reasoning_effort`; undefined means "don't send". */
 export function getOpenAIReasoningEffort(effort: string): string | undefined {
     switch (effort) {
+        case 'none':
         case 'low':
         case 'medium':
         case 'high':
@@ -265,10 +266,13 @@ export type ReasoningProviderContext = {
  */
 export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, effort: ReasoningEffort): Record<string, JSONObject> | undefined {
     if (!ctx.modelSupportsReasoning) return undefined;
-    const enabled = effort !== 'off';
+    const enabled = effort !== 'off' && effort !== 'none';
+    // Off means "no thinking"; a model that lists `none` gets that explicit
+    // wire value instead of an omitted field (which falls back to thinking).
+    const wireEffort = effort === 'off' && ctx.reasoningLevels?.includes('none') ? 'none' : effort;
     const options: Record<string, JSONObject> = {};
     const isPlugin = ctx.pluginSdkType !== null;
-    const openaiEffort = getOpenAIReasoningEffort(effort);
+    const openaiEffort = getOpenAIReasoningEffort(wireEffort);
 
     if (ctx.providerType === 'google' || ctx.pluginSdkType === 'google' || ctx.openCodeGoFormat === 'google') {
         // Antigravity-style plugins on the Google SDK only think for Claude
@@ -291,7 +295,12 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     }
 
     if (ctx.providerType === 'openrouter') {
-        options.openrouter = enabled ? { reasoning: { max_tokens: getThinkingBudget(effort) } } : { reasoning: { exclude: true } };
+        options.openrouter =
+            wireEffort === 'none'
+                ? { reasoning: { effort: 'none' } }
+                : enabled
+                  ? { reasoning: { max_tokens: getThinkingBudget(effort) } }
+                  : { reasoning: { exclude: true } };
     }
 
     if (ctx.providerType === 'deepseek') {

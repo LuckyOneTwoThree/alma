@@ -714,6 +714,11 @@ func cmpAllowedEfforts(m *api.CmpModel) []string {
 		}
 	}
 	if len(out) == 0 {
+		for _, l := range m.Capabilities.ReasoningLevels {
+			if l == "none" {
+				return nil
+			}
+		}
 		return cmpDefaultEfforts
 	}
 	return out
@@ -731,8 +736,8 @@ func cmpLevelRank(e string) int {
 // cmpClampEffort is ChatComposer's clamp: Off stays; another level not
 // allowed becomes the nearest allowed one above it, else the highest.
 func cmpClampEffort(e string, allowed []string) string {
-	if e == "off" {
-		return e
+	if e == "off" || e == "none" {
+		return "off"
 	}
 	for _, x := range allowed {
 		if x == e {
@@ -748,7 +753,7 @@ func cmpClampEffort(e string, allowed []string) string {
 		}
 	}
 	if len(allowed) == 0 {
-		return "medium"
+		return "off"
 	}
 	return allowed[len(allowed)-1]
 }
