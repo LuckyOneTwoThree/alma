@@ -521,7 +521,7 @@ struct ThreadsView: View {
 
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
-        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+        app.orderedProjects
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -551,10 +551,8 @@ struct ThreadsView: View {
         // Background runs are off the list (the foot has a row for them),
         // unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { calls.contains($0.id) || !Self.tucked($0, favorited: app.isFavorited($0)) } }
-        return base.filter { t in
-            t.displayTitle.localizedCaseInsensitiveContains(q)
-                || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
-        }
+        let search = ChatSearch(q, projects: app.threadProjects)
+        return base.filter(search.finds)
     }
 
     /// What `rows` lays out, worked out over every chat.
@@ -1139,7 +1137,11 @@ struct ThreadsView: View {
         .onChange(of: shownLive, initial: true) { _, now in
             if let now, now != shownKept { shownKept = now }
         }
-        .onChange(of: path) { _, now in
+        .onChange(of: path) { old, now in
+            // A page laid over Alma's home lets go of its keyboard. Left with
+            // the focus, UIKit raises it again as home comes back, SwiftUI
+            // isn't told, and the composer stays behind it (PM-701).
+            if personalHomeShown, old.isEmpty, !now.isEmpty { hideKeyboard() }
             app.chatListOpen = now.first == PersonalRoute.threads
             // Written only when it changes: each write tells every
             // @AppStorage in the app, and herdr's list (with a dozen of them)
@@ -1607,8 +1609,12 @@ struct ThreadsView: View {
             .onChange(of: app.revealRepliesTick) {
                 guard !needsYou.isEmpty || !newReplies.isEmpty else { return }
                 let waiting = Set((needsYou + newReplies).map(\.id))
-                guard let line = listLines.first(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
-                withAnimation(Motion.snappy) { proxy.scrollTo(line.id, anchor: .center) }
+                let lines = listLines
+                guard let at = lines.firstIndex(where: { $0.chat.map { waiting.contains($0.thread.id) } ?? false }) else { return }
+                // A long way is cut: every row a slide passes is built in its
+                // first frame, here in the middle of the page sliding away
+                // (postmortem 689).
+                withAnimation(listHold.nearTop && at < 30 ? Motion.snappy : nil) { proxy.scrollTo(lines[at].id, anchor: .center) }
             }
         }
         .threadsListStyle(sidebar: inSidebar)
@@ -2708,7 +2714,7 @@ struct ThreadsView: View {
                     .ignoresSafeArea()
                     .onTapGesture { closePalette() }
                     .transition(.opacity)
-                ChatPalette(chats: app.recentChats, project: { app.workspace(for: $0)?.displayName },
+                ChatPalette(chats: app.recentChats, projects: app.threadProjects,
                             onOpen: { id in closePalette(); app.requestedThreadId = id },
                             onNewChat: { closePalette(); newChat(in: nil) },
                             onClose: closePalette)
