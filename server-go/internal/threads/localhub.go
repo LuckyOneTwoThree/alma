@@ -273,6 +273,10 @@ type localFrame struct {
 	Data *struct {
 		ThreadID               any `json:"threadId"`
 		ExpectedCronGeneration any `json:"expectedCronGeneration"`
+		// GoesOn: the turn is stopped to go on another way at once (the
+		// answer made again, the waiting messages sent now), not to end
+		// the work.
+		GoesOn any `json:"goesOn"`
 	} `json:"data"`
 }
 

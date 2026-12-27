@@ -1137,7 +1137,11 @@ struct ThreadsView: View {
         .onChange(of: shownLive, initial: true) { _, now in
             if let now, now != shownKept { shownKept = now }
         }
-        .onChange(of: path) { _, now in
+        .onChange(of: path) { old, now in
+            // A page laid over Alma's home lets go of its keyboard. Left with
+            // the focus, UIKit raises it again as home comes back, SwiftUI
+            // isn't told, and the composer stays behind it (PM-701).
+            if personalHomeShown, old.isEmpty, !now.isEmpty { hideKeyboard() }
             app.chatListOpen = now.first == PersonalRoute.threads
             // Written only when it changes: each write tells every
             // @AppStorage in the app, and herdr's list (with a dozen of them)

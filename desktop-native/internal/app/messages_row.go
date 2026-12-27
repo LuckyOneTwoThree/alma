@@ -33,6 +33,7 @@ type msgUIState struct {
 	compact  map[string]bool // a compaction divider's summary is open
 	collapse map[string]*msgCollapseState
 	derived  map[string]*msgDerived
+	sig      []byte            // msgDerive's, written over each time
 	failed   map[string]string // a row that panicked: the error boundary
 
 	cullAtEnd bool // the chat list building this row was at its end (msg_toolcull.go)

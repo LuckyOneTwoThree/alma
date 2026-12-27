@@ -2,6 +2,7 @@
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { afterActive, userWaitState } from './user-wait';
+import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
 import {
     DEFAULT_TOOL_EXECUTION_TIMEOUT_MS,
@@ -19026,7 +19027,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (totalTokens === undefined) {
                 // Scaled by this thread's measured wire/estimate ratio, or a fresh
                 // summary reads 45% and the next real request lands at 90%.
-                totalTokens = Math.round((estimateTotalContextTokens('', effectiveMessages) + this.fixedOverheadFor(threadId)) * this.wireRatioFor(threadId));
+                // An agent keeps its own context: what it compacted away is gone.
+                const counted =
+                    databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId)?.type === 'acp' ? messagesSinceAgentCompaction(effectiveMessages) : effectiveMessages;
+                totalTokens = Math.round((estimateTotalContextTokens('', counted) + this.fixedOverheadFor(threadId)) * this.wireRatioFor(threadId));
             }
 
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
@@ -26269,18 +26273,25 @@ Write it in the same language as the user's message (or the agent's reply if the
             const sqlite = databaseService.getSqlite();
             if (!sqlite) return;
 
-            // Find messages with stuck tool or reasoning states (only recent — within last 30 minutes)
+            // Find messages with stuck tool, reasoning or text states: recent ones (within the last
+            // 30 minutes), and those of a thread still marked generating however old they are — a
+            // reply's row is created when its turn starts, and a turn can run for hours (#652).
+            // Same as the Go server's staleRowsSQL (server-go/internal/startup).
             const cutoffTime = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+            const unfinishedPart = `(m.message LIKE '%"state":"input-available"%'
+                        OR m.message LIKE '%"state":"input-streaming"%'
+                        OR m.message LIKE '%"state":"streaming"%')`;
             const rows = sqlite
                 .prepare(
-                    `SELECT id, message FROM chat_messages
-                     WHERE (message LIKE '%"state":"input-available"%'
-                        OR message LIKE '%"state":"input-streaming"%'
-                        OR (message LIKE '%"type":"reasoning"%' AND message LIKE '%"state":"streaming"%'))
-                        AND created_at > ?
-                     ORDER BY created_at DESC LIMIT 100`
+                    `SELECT id, message FROM (
+                     SELECT m.id, m.message, m.created_at, 0 AS place FROM chat_threads t CROSS JOIN chat_messages m ON m.thread_id = t.id
+                        WHERE t.is_generating = 1 AND m.created_at <= ? AND ${unfinishedPart}
+                     UNION ALL
+                     SELECT m.id, m.message, m.created_at, 1 FROM chat_messages m
+                        WHERE m.created_at > ? AND ${unfinishedPart})
+                     ORDER BY place, created_at DESC LIMIT 100`
                 )
-                .all(cutoffTime) as Array<{ id: string; message: string }>;
+                .all(cutoffTime, cutoffTime) as Array<{ id: string; message: string }>;
 
             let fixed = 0;
             for (const row of rows) {
@@ -26296,7 +26307,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         updated = true;
                         return { ...part, state: 'output-error', errorText: 'Interrupted (app restarted)' };
                     }
-                    if (part.type === 'reasoning' && part.state === 'streaming') {
+                    if ((part.type === 'reasoning' || part.type === 'text') && part.state === 'streaming') {
                         updated = true;
                         return { ...part, state: 'done' };
                     }

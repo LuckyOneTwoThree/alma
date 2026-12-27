@@ -797,12 +797,20 @@ func (a *App) watchOptimistic(sock *api.Socket, sent uint64, threadID, oid, typ 
 	})
 }
 
-func (a *App) stop(threadID string) {
+func (a *App) stop(threadID string) { a.stopWith(threadID, false) }
+
+// stopWith stops the thread's turn. goesOn: only to make way for the next
+// one, so the operation the chat commands is not stopped with it.
+func (a *App) stopWith(threadID string, goesOn bool) {
 	if a.socket == nil {
 		return
 	}
 	a.held.takeBack(threadID) // send_hold.go: a message still waiting for the server
-	send := a.ux34Sender(threadID, a.socket, "stop_generation", map[string]any{"threadId": threadID})
+	payload := map[string]any{"threadId": threadID}
+	if goesOn {
+		payload["goesOn"] = true
+	}
+	send := a.ux34Sender(threadID, a.socket, "stop_generation", payload)
 	go func() { _ = send() }()
 }
 
