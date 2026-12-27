@@ -27,6 +27,13 @@ func parkedRig(t *testing.T, dir string, now time.Time) *mgrRig {
 	return r
 }
 
+type sysAgent struct {
+	*sidAgent
+	sys string
+}
+
+func (a *sysAgent) SessionSystemPrompt() string { return a.sys }
+
 func readParkedFile(t *testing.T, dir string) parkedFile {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, ParkedSessionsFile))
@@ -81,6 +88,32 @@ func TestParkedSurvivesRestart(t *testing.T) {
 	}
 	if f := readParkedFile(t, dir); len(f.Sessions) != 0 {
 		t.Fatalf("unpark left %v", f.Sessions)
+	}
+}
+
+func TestParkedSystemPromptSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1_700_000_000, 0)
+	cfg := SessionConfig{Command: "agy", Cwd: "/w"}
+	r := parkedRig(t, dir, now)
+	n := 0
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		n++
+		a := &mgrAgent{pid: 200 + n}
+		r.agents = append(r.agents, a)
+		return &sysAgent{sidAgent: &sidAgent{mgrAgent: a, sid: fmt.Sprintf("agent-sess-%d", n)}, sys: "You are Alma."}, nil
+	}
+	r.session("t1", cfg)
+	r.advance(AcpIdleTTL)
+	r.m.ReapIdle(r.m.d.Now())
+
+	r2 := parkedRig(t, dir, r.m.d.Now())
+	r2.session("t1", cfg)
+	if len(r2.spawns) != 1 || r2.spawns[0].ResumeSessionID != "agent-sess-1" || r2.spawns[0].ResumeSystem != "You are Alma." {
+		t.Fatalf("spawns %+v", r2.spawns)
 	}
 }
 

@@ -38,6 +38,7 @@ func parkedFingerprint(cfg SessionConfig) string {
 
 type parkedFileEntry struct {
 	ID          string    `json:"id"`
+	System      string    `json:"system,omitempty"`
 	ThreadID    string    `json:"threadId"`
 	ProviderID  string    `json:"providerId"`
 	Fingerprint string    `json:"fingerprint"`
@@ -83,7 +84,7 @@ func (m *Manager) loadParked() {
 		if now.Sub(e.At) > parkedTTL {
 			continue
 		}
-		m.parked[key] = parkedSession{id: e.ID, threadID: e.ThreadID, providerID: e.ProviderID, fingerprint: e.Fingerprint, at: e.At}
+		m.parked[key] = parkedSession{id: e.ID, system: e.System, threadID: e.ThreadID, providerID: e.ProviderID, fingerprint: e.Fingerprint, at: e.At}
 	}
 	before := len(m.parked)
 	m.evictParkedLocked()
@@ -100,7 +101,7 @@ func (m *Manager) saveParkedLocked() {
 	}
 	f := parkedFile{Version: parkedFileVersion, Sessions: make(map[string]parkedFileEntry, len(m.parked))}
 	for key, p := range m.parked {
-		f.Sessions[key] = parkedFileEntry{ID: p.id, ThreadID: p.threadID, ProviderID: p.providerID, Fingerprint: p.fingerprint, At: p.at}
+		f.Sessions[key] = parkedFileEntry{ID: p.id, System: p.system, ThreadID: p.threadID, ProviderID: p.providerID, Fingerprint: p.fingerprint, At: p.at}
 	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

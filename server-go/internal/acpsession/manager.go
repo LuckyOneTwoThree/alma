@@ -151,6 +151,8 @@ type SpawnRequest struct {
 	// the new agent picks it up (session/resume or session/load) rather
 	// than starting over.
 	ResumeSessionID string
+	// ResumeSystem is the system prompt that session had.
+	ResumeSystem string
 }
 
 // ManagerDeps are the manager's effects; tests fake them.
@@ -203,6 +205,7 @@ type ManagerDeps struct {
 // next agent resumes it.
 type parkedSession struct {
 	id                   string
+	system               string // the system prompt it had
 	threadID, providerID string
 	fingerprint          string
 	at                   time.Time
@@ -213,6 +216,9 @@ const maxParked = 256
 
 // sessionIDer is an Agent that knows its ACP session id.
 type sessionIDer interface{ AgentSessionID() string }
+
+// systemPrompter is an Agent that knows the system prompt its session had.
+type systemPrompter interface{ SessionSystemPrompt() string }
 
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
@@ -389,13 +395,13 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
 		env[k] = v
 	}
-	resume := m.unparkFor(key, cfg)
+	resume, resumeSystem := m.unparkFor(key, cfg)
 	if resume != "" {
 		m.d.Log("[ACP] Resuming reaped session %s for thread %s, provider %s (command %s)", resume, threadID, providerID, cfg.Command)
 	} else {
 		m.d.Log("[ACP] Creating new session for thread %s, provider %s (command %s)", threadID, providerID, cfg.Command)
 	}
-	agent, err := m.d.Spawn(SpawnRequest{Key: key, Command: cfg.Command, Args: cfg.Args, Cwd: cfg.Cwd, Env: env, Config: cfg, ResumeSessionID: resume})
+	agent, err := m.d.Spawn(SpawnRequest{Key: key, Command: cfg.Command, Args: cfg.Args, Cwd: cfg.Cwd, Env: env, Config: cfg, ResumeSessionID: resume, ResumeSystem: resumeSystem})
 	if err != nil {
 		m.d.RemoveTurnFile(turnFile)
 		return nil, err
@@ -604,8 +610,16 @@ func agentSessionID(s *Session) string {
 	return ""
 }
 
-// park remembers a reaped session's agent session id for its key.
-func (m *Manager) park(s *Session, id string, now time.Time) {
+func agentSystemPrompt(s *Session) string {
+	if a, ok := s.Agent.(systemPrompter); ok {
+		return strings.Clone(a.SessionSystemPrompt())
+	}
+	return ""
+}
+
+// park remembers a reaped session's agent session id, and the system prompt
+// it had, for its key.
+func (m *Manager) park(s *Session, id, system string, now time.Time) {
 	// One past the window with no compact command is not resumed: the next
 	// turn starts afresh (g_compactguard.go).
 	if id == "" || s.needsFresh(s.Config) {
@@ -616,7 +630,13 @@ func (m *Manager) park(s *Session, id string, now time.Time) {
 	if m.sessions[s.Key] != nil {
 		return // a new agent took the key meanwhile
 	}
-	m.parked[s.Key] = parkedSession{id: id, threadID: s.ThreadID, providerID: s.ProviderID, fingerprint: parkedFingerprint(s.Config), at: now}
+	for _, p := range m.parked {
+		if p.system == system { // most threads of a provider share one text
+			system = p.system
+			break
+		}
+	}
+	m.parked[s.Key] = parkedSession{id: id, system: system, threadID: s.ThreadID, providerID: s.ProviderID, fingerprint: parkedFingerprint(s.Config), at: now}
 	m.evictParkedLocked()
 	m.saveParkedLocked()
 }
@@ -634,25 +654,25 @@ func (m *Manager) evictParkedLocked() {
 	}
 }
 
-// unparkFor takes key's parked session id when it ran the same agent
-// (command, cwd, API-provider env, additional directories, compaction mark)
-// and has not expired; "" otherwise.
-func (m *Manager) unparkFor(key string, cfg SessionConfig) string {
+// unparkFor takes key's parked session id, and the system prompt it had,
+// when it ran the same agent (command, cwd, API-provider env, additional
+// directories, compaction mark) and has not expired; "" otherwise.
+func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.parked[key]
 	if !ok {
-		return ""
+		return "", ""
 	}
 	delete(m.parked, key)
 	m.saveParkedLocked()
 	if m.d.Now().Sub(p.at) > parkedTTL {
-		return ""
+		return "", ""
 	}
 	if p.fingerprint != parkedFingerprint(cfg) {
-		return ""
+		return "", ""
 	}
-	return p.id
+	return p.id, p.system
 }
 
 // unpark forgets the parked sessions match picks (a thread deleted, a
@@ -853,10 +873,10 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			note = ", over idle cap"
 		}
 		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
-		id := agentSessionID(e.s) // before dispose: cleanup forgets it
+		id, system := agentSessionID(e.s), agentSystemPrompt(e.s) // before dispose: cleanup forgets them
 		m.disposeSession(e.s, false)
 		m.d.RemoveTurnFile(e.s.TurnFile)
-		m.park(e.s, id, now)
+		m.park(e.s, id, system, now)
 		reaped = append(reaped, e.s.Key)
 	}
 	return reaped
@@ -918,7 +938,7 @@ func (m *Manager) CleanupAll() {
 		idle := s.activePrompts == 0
 		s.mu.Unlock()
 		if idle {
-			m.park(s, agentSessionID(s), now)
+			m.park(s, agentSessionID(s), agentSystemPrompt(s), now)
 		}
 	}
 	m.disposeAll(ss, true)

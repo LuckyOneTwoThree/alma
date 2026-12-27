@@ -694,6 +694,7 @@ import {
     goTurnCatalog,
     goTurnToolsFrame,
     goTurnToolsFrameOn,
+    laterToolsBlock,
     turnToolKeys,
     turnToolKeysFromFrame,
     useGoTurnToolKeys,
@@ -830,6 +831,7 @@ import {
 import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
+import { answersOthers, OTHERS_HINT, othersMessageIds } from './personal/othersWords';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { builtinCoderChosen, codingGoesToHerdr, endedOnCompletion, finalReplyText, withoutPersonalVoice } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
@@ -876,7 +878,7 @@ import { recordRouteTable, writeRouteTable } from './route-table';
 import { sendToPluginChannel, setChannelBridge } from './plugins/channels';
 import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
-import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
+import { modelMightStillAnswer, noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
 import { cancelPrompt as cancelSignInPrompt, completeCallback as completeSignInCallback, listPrompts as listSignInPrompts } from './plugins/remoteSignIn';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -22688,6 +22690,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                     source,
                     noTools,
                     ephemeralModel,
+                    // Go picked a model for this turn because the chat's own cannot answer:
+                    // the chat keeps its own.
+                    standInModel,
                     ephemeralContext,
                     fromQuickChat,
                     hummingbirdContext,
@@ -22848,6 +22853,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     noTools,
                     ...(readOnly === true ? { readOnly: true } : {}),
                     ephemeralModel,
+                    standInModel: standInModel === true,
                     userMessageMetadata,
                     ephemeralContext,
                     fromQuickChat,
@@ -25030,7 +25036,7 @@ Write it in the same language as the user's message (or the agent's reply if the
      * Every enabled `providerId:modelId` on this computer, in the order
      * GET /api/models lists them (DB providers, then plugin providers).
      */
-    private async listEnabledModelStrings(): Promise<string[]> {
+    private async listEnabledModelStrings(onPluginsUnread?: () => void): Promise<string[]> {
         const out: string[] = [];
         try {
             for (const provider of databaseService.getAllProviders()) {
@@ -25050,6 +25056,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         } catch (err) {
             console.warn('[Models] listing plugin provider models failed:', err);
+            onPluginsUnread?.();
         }
         return out;
     }
@@ -25067,15 +25074,28 @@ Write it in the same language as the user's message (or the agent's reply if the
         } catch {
             /* ignore */
         }
+        let pluginsUnread = false;
         const pick = await pickAutomatedTurnModel({
             threadModel: preferred || databaseService.getThreadById(threadId)?.model,
             defaultModel,
             recentThreadModels: () => databaseService.getRecentThreadModels(threadId),
-            enabledModels: () => this.listEnabledModelStrings(),
+            enabledModels: () =>
+                this.listEnabledModelStrings(() => {
+                    pluginsUnread = true;
+                }),
             resolveUnprefixed: id => this.resolveUnprefixedModel(id),
             isAllowed: m => checkModelAgainstBoundary(threadId, m) === null,
+            mightStillAnswer: m => {
+                if (m.startsWith('plugin:')) return pluginsUnread;
+                const at = m.indexOf(':');
+                return modelMightStillAnswer(
+                    databaseService.getAllProviders().find(p => p.id === m.slice(0, at)),
+                    m.slice(at + 1)
+                );
+            },
         });
-        if (pick && pick.source !== 'thread') console.log(`[${logTag}] thread ${threadId} has no usable model; using ${pick.model} (${pick.source})`);
+        if (pick?.source === 'thread-unlisted') console.log(`[${logTag}] thread ${threadId}: ${pick.model} is in no model list right now; kept`);
+        else if (pick && pick.source !== 'thread') console.log(`[${logTag}] thread ${threadId} has no usable model; using ${pick.model} (${pick.source})`);
         return pick?.model;
     }
 
@@ -27443,6 +27463,14 @@ Do NOT include any explanation, just output the title directly.${
             }
         }
 
+        // A group's notification is not what the user said (X: @0x0000001b).
+        const threadRows = databaseService.getMessagesByThreadId(threadId);
+        if (answersOthers(threadRows)) {
+            console.log("[Memory] Skipping - the turn answered somebody else's message, not the user's");
+            return emptyResult;
+        }
+        const othersIds = othersMessageIds(threadRows);
+
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('[Memory] No embedding provider available for memory storage');
@@ -27512,7 +27540,7 @@ Do NOT include any explanation, just output the title directly.${
         if (memoryUserId) {
             const said = messages
                 .slice(-4)
-                .filter(m => m.role === 'user')
+                .filter(m => m.role === 'user' && !othersIds.has(m.id))
                 .map(m => this.extractTextFromUIMessage(m));
             const users = said.flatMap(t => [...t.matchAll(/\[id:(\d+)\]/g)].map(m => `${memoryPlatformForId(memoryPlatform, m[1])}:${m[1]}`));
             memoryGuest = isMemoryGuest(
@@ -27541,9 +27569,10 @@ Do NOT include any explanation, just output the title directly.${
             const conversationText = recentMessages
                 .map(m => {
                     const text = this.extractTextFromUIMessage(m);
-                    return `${m.role}: ${text}`;
+                    return `${othersIds.has(m.id) ? 'others' : m.role}: ${text}`;
                 })
                 .join('\n\n');
+            const othersHint = recentMessages.some(m => othersIds.has(m.id)) ? OTHERS_HINT : '';
 
             // Detect if this is a group chat thread — if so, only memorize the owner's info
             const { channelMappingService } = await import('./channels/channel-mapping');
@@ -27555,7 +27584,7 @@ Do NOT include any explanation, just output the title directly.${
 
             const userWordsOf = (ms: typeof messages) =>
                 ms
-                    .filter(m => m.role === 'user')
+                    .filter(m => m.role === 'user' && !othersIds.has(m.id))
                     .map(m => this.extractTextFromUIMessage(m))
                     .join('\n');
             const result = await generateText({
@@ -27563,6 +27592,7 @@ Do NOT include any explanation, just output the title directly.${
                 instructions:
                     MEMORY_SUMMARIZATION_PROMPT +
                     ownerHint +
+                    othersHint +
                     memoryLanguageLine(
                         // The last turns' words, else the whole conversation's,
                         // else the language most memories are in (Discord: Lifesign).
@@ -28664,8 +28694,9 @@ ${memoryList}`;
         // The model is persisted in the same write: a switch-back during that window
         // re-reads the thread and must not resurrect the previous model in the picker
         // (the next send would then silently use it). Ephemeral switches (image gen) excepted.
-        databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
-        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}) });
+        const once = opts?.ephemeralModel || opts?.standInModel;
+        databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}) });
 
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
@@ -29791,6 +29822,8 @@ ${memoryList}`;
         selectedTools = toolSet.selectedTools;
         const skillAllow = toolSet.skillAllow;
         if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
+        // New picks a long thread names instead of loading (GitHub #670); a gated turn's tools are the gate's.
+        const laterTools = opts?.readOnly || isLeadThread(threadId) ? '' : laterToolsBlock(toolSet.keys?.laterTools);
         // Lead mode (docs/lead.md): the lead directs; whatever the gates above let in, it holds no tool that does the work.
         if (toolSet.keys) ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = leadToolGate(threadId, selectedTools, { effectiveToolKeys, initialActiveTools }));
         // A side question (readOnlyTurn.ts): it reads to answer, and does nothing else.
@@ -29839,8 +29872,7 @@ ${memoryList}`;
             };
             const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs, goPrompt?.refs);
             if (referencedObjects) {
-                if (provider?.type === 'acp') systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
-                else onceContext.push(...referenceContextBlocks(referencedObjects));
+                onceContext.push(...referenceContextBlocks(referencedObjects));
                 rearview.visit(`turn:${threadId}`, 'reference');
             }
         } catch (refErr) {
@@ -29849,6 +29881,7 @@ ${memoryList}`;
 
         // G7a (shadow): Go's head of the system prompt against this one.
         compareGoHead(threadId, goPrompt?.head ?? goTools?.head, { systemPrompt, dynamicContext, once: onceContext });
+        if (laterTools) onceContext.push(laterTools); // after the head, which Go composes before it knows the tools
 
         // Keep messages as-is (no longer injecting system messages into the array),
         // except `alma thread notify` notices: the model reads each as a
@@ -30515,12 +30548,13 @@ ${memoryList}`;
                 console.log(`[Generation] thread ${threadId}: turn stopped or superseded during prepare; not marking it generating with ${model}`);
                 return;
             }
-            databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
+            const once = opts?.ephemeralModel || opts?.standInModel;
+            databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
             this.broadcastThreadSync('thread_generating', {
                 id: threadId,
                 isGenerating: true,
                 model,
-                ...(opts?.ephemeralModel ? { ephemeralModel: true } : {}),
+                ...(once ? { ephemeralModel: true } : {}),
             });
         };
         if (!presendInGo) markGenerating();
