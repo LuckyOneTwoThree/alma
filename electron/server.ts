@@ -5013,6 +5013,7 @@ export class APIServer {
         this.port = port;
         const daemonEnv = (process.env.ALMA_DAEMON || '').trim().toLowerCase();
         this.isDaemon = daemonEnv === '1' || daemonEnv === 'true' || daemonEnv === 'yes';
+        skillsManager.setDaemonMode(this.isDaemon);
         // Scrub daemon markers once captured so child shells / terminals / MCP
         // servers spawned by the daemon never inherit ALMA_DAEMON=1.
         delete process.env.ALMA_DAEMON;

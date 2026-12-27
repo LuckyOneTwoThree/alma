@@ -14,6 +14,85 @@ const __dirname = path.dirname(__filename);
 /** Bundled skills that no installed or project skill may shadow (see loadSkills). */
 const PINNED_BUNDLED_SKILLS = new Set(['herdr']);
 
+/**
+ * macOS TCC-protected folders under the home directory. A background daemon
+ * without Full Disk Access that opens a path in one of these blocks in the
+ * kernel until the user approves it (which never happens while the screen is
+ * locked), and four such opens exhaust Node's libuv thread pool. Skill scans
+ * therefore resolve symlinks with lstat/readlink and skip any that land here.
+ */
+const TCC_PROTECTED_HOME_DIRS = ['Documents', 'Desktop', 'Downloads', path.join('Library', 'Mobile Documents'), path.join('Library', 'CloudStorage')];
+const MAX_SYMLINK_DEPTH = 40;
+
+/** Whether `p` is inside one of macOS's TCC-protected home folders. */
+export function isTccProtectedPath(p: string, home: string): boolean {
+    const norm = path.resolve(p).toLowerCase();
+    for (const rel of TCC_PROTECTED_HOME_DIRS) {
+        const dir = path.resolve(home, rel).toLowerCase();
+        if (norm === dir || norm.startsWith(dir + path.sep)) return true;
+    }
+    return false;
+}
+
+async function walkSymlinks(p: string, home: string | null): Promise<string> {
+    const abs = path.resolve(p);
+    const root = path.parse(abs).root;
+    let rest = abs.slice(root.length).split(path.sep).filter(Boolean);
+    let current = root;
+    let links = 0;
+    while (rest.length > 0) {
+        const part = rest.shift()!;
+        if (part === '.') continue;
+        if (part === '..') {
+            current = path.dirname(current);
+            continue;
+        }
+        const next = path.join(current, part);
+        if (home !== null && isTccProtectedPath(next, home)) return path.join(next, ...rest);
+        let st: fs.Stats;
+        try {
+            st = await fsp.lstat(next);
+        } catch {
+            return path.join(next, ...rest);
+        }
+        if (!st.isSymbolicLink()) {
+            current = next;
+            continue;
+        }
+        if (++links > MAX_SYMLINK_DEPTH) return path.join(next, ...rest);
+        let target: string;
+        try {
+            target = await fsp.readlink(next);
+        } catch {
+            return path.join(next, ...rest);
+        }
+        const resolvedTarget = path.resolve(current, target);
+        const targetRoot = path.parse(resolvedTarget).root;
+        rest = [...resolvedTarget.slice(targetRoot.length).split(path.sep).filter(Boolean), ...rest];
+        current = targetRoot;
+    }
+    return current;
+}
+
+/** Resolve symlinks in `p` with lstat/readlink only (no stat/open). */
+export function resolveSymlinks(p: string): Promise<string> {
+    return walkSymlinks(p, null);
+}
+
+/**
+ * Resolve symlinks in `p` with lstat/readlink only, so a link into a
+ * TCC-protected folder is found before any stat/open/readdir on it can block.
+ * Stops as soon as the path enters one.
+ */
+export async function resolveSymlinksNoFollow(p: string, home: string): Promise<string> {
+    return walkSymlinks(p, await walkSymlinks(home, null));
+}
+
+function envTruthy(v: string | undefined): boolean {
+    const s = (v || '').trim().toLowerCase();
+    return s === '1' || s === 'true' || s === 'yes';
+}
+
 // Skill metadata from YAML frontmatter
 export interface SkillMetadata {
     name: string;
@@ -170,6 +249,8 @@ class SkillsManager {
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
     private getDisabledFolders: () => ExternalSkillFolder[] = () => [];
+    /** True when this process is the background OS daemon (ALMA_DAEMON=1 / --daemon). */
+    private daemonMode = false;
     /**
      * Skills that are only offered while something they drive is there
      * (by lowercase name), e.g. `herdr` only while herdr answers on this Mac.
@@ -206,6 +287,30 @@ class SkillsManager {
     /** Where to read which external skill folders are turned off. */
     setDisabledFoldersSource(getDisabled: () => ExternalSkillFolder[]): void {
         this.getDisabledFolders = getDisabled;
+    }
+
+    /**
+     * Tell the manager whether this process is the background daemon. On macOS
+     * a daemon without Full Disk Access blocks in the kernel when it opens a
+     * path inside a TCC-protected folder, so daemon scans skip symlinks that
+     * resolve there (ALMA_SKILLS_ALLOW_TCC=1 opts back in).
+     */
+    setDaemonMode(enabled: boolean): void {
+        this.daemonMode = enabled;
+    }
+
+    private tccGuardActive(): boolean {
+        return process.platform === 'darwin' && this.daemonMode && !envTruthy(process.env.ALMA_SKILLS_ALLOW_TCC);
+    }
+
+    /** Whether `p` resolves into a TCC-protected folder while the guard is on. */
+    private async tccBlocked(p: string): Promise<boolean> {
+        if (!this.tccGuardActive()) return false;
+        const home = await resolveSymlinks(app.getPath('home'));
+        const resolved = await resolveSymlinksNoFollow(p, home);
+        if (!isTccProtectedPath(resolved, home)) return false;
+        console.warn(`[Skills] Skipping ${p}: resolves into a TCC-protected folder (${resolved})`);
+        return true;
     }
 
     /**
@@ -400,6 +505,7 @@ class SkillsManager {
 
     private async scanSkillsDirectory(dirPath: string, source: SkillSource, depth = 0): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
+        if (await this.tccBlocked(dirPath)) return skills;
 
         try {
             await fsp.access(dirPath);
@@ -416,6 +522,7 @@ class SkillsManager {
                 // Check if entry is a directory or a symbolic link pointing to a directory
                 let isDir = entry.isDirectory();
                 if (!isDir && entry.isSymbolicLink()) {
+                    if (await this.tccBlocked(skillDir)) continue;
                     try {
                         const stat = await fsp.stat(skillDir);
                         isDir = stat.isDirectory();
@@ -428,6 +535,7 @@ class SkillsManager {
                 // herdr/send-skill.ts: written for the agents in herdr panes; Alma's own is send-file.
                 if (entry.name === 'alma-send-file' || entry.name === 'alma-swarm' || entry.name === 'alma-computer-use') continue; // Alma's own: computer-use
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
+                if (await this.tccBlocked(skillMdPath)) continue;
 
                 try {
                     await fsp.access(skillMdPath);
@@ -488,7 +596,9 @@ class SkillsManager {
      */
     private async scanMarketplacePlugins(): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
+        if (await this.tccBlocked(this.claudePluginsPath)) return skills;
         const installedPluginsPath = path.join(this.claudePluginsPath, 'installed_plugins.json');
+        if (await this.tccBlocked(installedPluginsPath)) return skills;
 
         try {
             await fsp.access(installedPluginsPath);
@@ -505,6 +615,7 @@ class SkillsManager {
             for (const [pluginKey, installations] of Object.entries(installedPlugins.plugins || {})) {
                 for (const installation of installations) {
                     const skillsDir = path.join(installation.installPath, 'skills');
+                    if (await this.tccBlocked(skillsDir)) continue;
 
                     try {
                         await fsp.access(skillsDir);
@@ -990,6 +1101,8 @@ class SkillsManager {
      *   and is left untouched.
      */
     private async cleanupLegacyBundledSkills(bundledSkills: FileSystemSkill[]): Promise<void> {
+        if (await this.tccBlocked(this.personalSkillsPath)) return;
+        if (await this.tccBlocked(this.bundledMigrationMarkerPath)) return;
         // Check marker — never run twice
         try {
             await fsp.access(this.bundledMigrationMarkerPath);

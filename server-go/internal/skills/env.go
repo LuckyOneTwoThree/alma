@@ -70,14 +70,18 @@ func (s *Service) CleanupLegacyBundled(bundledDir string) {
 	if err != nil || home == "" {
 		return
 	}
+	g := s.scanGuard(home)
 	personal := filepath.Join(home, ".config", "alma", "skills")
 	marker := filepath.Join(personal, migrationMarker)
+	if g.skipTCC && (g.isTCCProtected(resolveSymlinksNoFollow(personal, g)) || g.isTCCProtected(resolveSymlinksNoFollow(marker, g))) {
+		return
+	}
 	if _, err := os.Stat(marker); err == nil {
 		return
 	}
 	var bundled []*jsonx.Object
 	if bundledDir != "" {
-		bundled = scanDir(bundledDir, "bundled")
+		bundled = scanDirGuarded(bundledDir, "bundled", g)
 	}
 	byDir := map[string]string{}
 	for _, sk := range bundled {

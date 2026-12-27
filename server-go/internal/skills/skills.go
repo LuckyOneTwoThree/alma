@@ -61,6 +61,10 @@ type Bridge interface {
 type Service struct {
 	DB     func() *sql.DB
 	Bridge Bridge
+	// Daemon is true when running as the background OS daemon (ALMA_DAEMON=1
+	// / --daemon): on macOS, scans then skip symlinks into TCC-protected
+	// folders so a blocked open() cannot wedge the server.
+	Daemon bool
 	// Home is the user's home directory (os.UserHomeDir when nil).
 	Home func() (string, error)
 	// Broadcast, when set, sends a /ws/skills event from Go (G9); nil:
@@ -115,6 +119,15 @@ func (s *Service) home() (string, error) {
 		return s.Home()
 	}
 	return os.UserHomeDir()
+}
+
+// scanGuard is the TCC symlink guard for a scan of home: on macOS in daemon
+// mode, unless ALMA_SKILLS_ALLOW_TCC opts back in (Full Disk Access users).
+func (s *Service) scanGuard(home string) scanGuard {
+	if !s.Daemon || goos != "darwin" || allowTCCSymlinks() {
+		return scanGuard{}
+	}
+	return newScanGuard(home)
 }
 
 // GET /api/skills
@@ -460,28 +473,29 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	for _, d := range disabled {
 		off[d] = true
 	}
+	g := s.scanGuard(home)
 	var bundled []*jsonx.Object
 	if s.bundledDir != "" {
-		bundled = scanDir(s.bundledDir, "bundled")
+		bundled = scanDirGuarded(s.bundledDir, "bundled", g)
 	}
 	refreshAgentCopies(bundled, agentDirs(home)) // agentcopy.go (Discord: royce)
-	personal := scanDir(filepath.Join(home, ".config", "alma", "skills"), "personal")
+	personal := scanDirGuarded(filepath.Join(home, ".config", "alma", "skills"), "personal", g)
 	var claudeCode, codex, agents, marketplace []*jsonx.Object
 	if !off["claudeCode"] {
-		claudeCode = scanDir(filepath.Join(home, ".claude", "skills"), "claude-code")
+		claudeCode = scanDirGuarded(filepath.Join(home, ".claude", "skills"), "claude-code", g)
 	}
 	if !off["codex"] {
-		codex = scanDir(filepath.Join(home, ".codex", "skills"), "codex")
+		codex = scanDirGuarded(filepath.Join(home, ".codex", "skills"), "codex", g)
 	}
 	if !off["agents"] {
-		agents = scanDir(filepath.Join(home, ".agents", "skills"), "agents")
+		agents = scanDirGuarded(filepath.Join(home, ".agents", "skills"), "agents", g)
 		// Agent Plugins in ~/.agents/plugins bring skills too (Discord: xsw).
 		for _, d := range agentplugins.SkillDirs(home) {
-			agents = append(agents, scanDir(d, "agents")...)
+			agents = append(agents, scanDirGuarded(d, "agents", g)...)
 		}
 	}
 	if !off["claudePlugins"] {
-		marketplace = scanMarketplace(filepath.Join(home, ".claude", "plugins"))
+		marketplace = scanMarketplace(filepath.Join(home, ".claude", "plugins"), g)
 	}
 	var project []*jsonx.Object
 	if ws.kind == 2 && ws.s != "" {
@@ -513,7 +527,7 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			}
 			byName := newOrdered()
 			for _, sub := range [][2]string{{".claude", "skills"}, {".agents", "skills"}, {".alma", "skills"}} {
-				for _, sk := range scanDir(filepath.Join(ws.s, sub[0], sub[1]), "project") {
+				for _, sk := range scanDirGuarded(filepath.Join(ws.s, sub[0], sub[1]), "project", g) {
 					byName.set(lowerName(sk), sk)
 				}
 			}

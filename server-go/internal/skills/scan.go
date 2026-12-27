@@ -3,8 +3,10 @@ package skills
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +19,127 @@ import (
 func skillID(dir string) string {
 	h := sha256.Sum256([]byte(dir))
 	return hex.EncodeToString(h[:])[:16]
+}
+
+// tccProtectedHomeDirs are macOS TCC-protected folders under the home
+// directory. A background daemon without Full Disk Access that opens a path
+// in one of these blocks in the kernel until the user approves it (which
+// never happens while the screen is locked). Skill scans resolve symlinks
+// with lstat/readlink and skip any that land here.
+var tccProtectedHomeDirs = []string{"Documents", "Desktop", "Downloads", filepath.Join("Library", "Mobile Documents"), filepath.Join("Library", "CloudStorage")}
+
+const maxSymlinkDepth = 40
+
+// scanGuard carries the daemon-mode TCC guard through a scan. The zero value
+// scans everything, as Node does outside daemon mode.
+type scanGuard struct {
+	skipTCC bool
+	home    string
+}
+
+// goos is runtime.GOOS, overridable in tests.
+var goos = runtime.GOOS
+
+func allowTCCSymlinks() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALMA_SKILLS_ALLOW_TCC"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+func (g scanGuard) isTCCProtected(p string) bool {
+	if !g.skipTCC || g.home == "" {
+		return false
+	}
+	norm := strings.ToLower(filepath.Clean(p))
+	for _, rel := range tccProtectedHomeDirs {
+		dir := strings.ToLower(filepath.Clean(filepath.Join(g.home, rel)))
+		if norm == dir || strings.HasPrefix(norm, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// newScanGuard builds the daemon-mode TCC guard for a home directory. The
+// home is resolved first so a symlinked temp/home path (/var -> /private/var)
+// compares equal to the resolved scan paths.
+func newScanGuard(home string) scanGuard {
+	return scanGuard{skipTCC: true, home: resolveSymlinks(home)}
+}
+
+// resolveSymlinks resolves symlinks in p with Lstat/Readlink only (no
+// Stat/Open/ReadDir).
+func resolveSymlinks(p string) string {
+	return walkSymlinks(p, nil)
+}
+
+// resolveSymlinksNoFollow resolves symlinks in p with Lstat/Readlink only,
+// so a link into a TCC-protected folder is found before any Stat/Open/ReadDir
+// on it can block. It stops as soon as the path enters one.
+func resolveSymlinksNoFollow(p string, g scanGuard) string {
+	return walkSymlinks(p, &g)
+}
+
+func walkSymlinks(p string, g *scanGuard) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if g != nil && !g.skipTCC {
+		return abs
+	}
+	vol := filepath.VolumeName(abs)
+	rest := splitPath(strings.TrimPrefix(abs, vol), string(filepath.Separator))
+	cur := vol + string(filepath.Separator)
+	links := 0
+	for len(rest) > 0 {
+		part := rest[0]
+		rest = rest[1:]
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, part)
+		if g != nil && g.isTCCProtected(next) {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		links++
+		if links > maxSymlinkDepth {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		target, err := os.Readlink(next)
+		if err != nil {
+			return filepath.Join(append([]string{next}, rest...)...)
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(cur, target)
+		}
+		target = filepath.Clean(target)
+		tvol := filepath.VolumeName(target)
+		rest = append(splitPath(strings.TrimPrefix(target, tvol), string(filepath.Separator)), rest...)
+		cur = tvol + string(filepath.Separator)
+	}
+	return cur
+}
+
+func splitPath(p, sep string) []string {
+	if p == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimPrefix(p, sep), sep)
 }
 
 // splitFrontmatter is parseSkillMd's match in skillsManager.ts,
@@ -149,10 +272,21 @@ const skillGroupDepth = 3
 // with a SKILL.md that parses, in name order (libuv sorts scandir); a
 // subdirectory with no SKILL.md is scanned the same way, depth first.
 func scanDir(dir, source string) []*jsonx.Object {
-	return scanDirDepth(dir, source, 0)
+	return scanDirGuarded(dir, source, scanGuard{})
 }
 
-func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
+func scanDirGuarded(dir, source string, g scanGuard) []*jsonx.Object {
+	return scanDirDepth(dir, source, 0, g)
+}
+
+func scanDirDepth(dir, source string, depth int, g scanGuard) []*jsonx.Object {
+	if g.skipTCC {
+		resolved := resolveSymlinksNoFollow(dir, g)
+		if g.isTCCProtected(resolved) {
+			log.Printf("[Skills] Skipping %s: resolves into a TCC-protected folder (%s)", dir, resolved)
+			return nil
+		}
+	}
 	if _, err := os.Stat(dir); err != nil {
 		return nil
 	}
@@ -168,6 +302,13 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		// ModeIrregular since Go 1.23, not ModeSymlink: Node's readdir calls it
 		// a link and follows it, so Go follows it too.
 		if !isDir && e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			if g.skipTCC {
+				resolved := resolveSymlinksNoFollow(skillDir, g)
+				if g.isTCCProtected(resolved) {
+					log.Printf("[Skills] Skipping %s: resolves into a TCC-protected folder (%s)", skillDir, resolved)
+					continue
+				}
+			}
 			st, err := os.Stat(skillDir)
 			if err != nil {
 				continue
@@ -182,17 +323,27 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if e.Name() == "alma-send-file" || e.Name() == "alma-swarm" || e.Name() == "alma-computer-use" { // Alma's own: computer-use
 			continue
 		}
-		md, ok := readSkillMd(filepath.Join(skillDir, "SKILL.md"))
+		mdPath := filepath.Join(skillDir, "SKILL.md")
+		if g.skipTCC {
+			if fi, err := os.Lstat(mdPath); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+				resolved := resolveSymlinksNoFollow(mdPath, g)
+				if g.isTCCProtected(resolved) {
+					log.Printf("[Skills] Skipping %s: resolves into a TCC-protected folder (%s)", mdPath, resolved)
+					continue
+				}
+			}
+		}
+		md, ok := readSkillMd(mdPath)
 		if !ok {
 			if depth < skillGroupDepth && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {
-				out = append(out, scanDirDepth(skillDir, source, depth+1)...)
+				out = append(out, scanDirDepth(skillDir, source, depth+1, g)...)
 			}
 			continue
 		}
 		if md.meta == nil {
 			continue
 		}
-		if routed := scanRouted(skillDir, source); len(routed) > 0 {
+		if routed := scanRouted(skillDir, source, g); len(routed) > 0 {
 			out = append(out, routed...)
 			continue
 		}
@@ -211,8 +362,8 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 // lists the user's skills, kept in its .skills folder. Listed as the router,
 // a skill typed as /name in the composer came up as /skills:magpie-skills
 // (Discord: Blues); its skills are listed in its place instead.
-func scanRouted(skillDir, source string) []*jsonx.Object {
-	return scanDirDepth(filepath.Join(skillDir, ".skills"), source, skillGroupDepth)
+func scanRouted(skillDir, source string, g scanGuard) []*jsonx.Object {
+	return scanDirDepth(filepath.Join(skillDir, ".skills"), source, skillGroupDepth, g)
 }
 
 // skillMd is a SKILL.md read and parsed: meta nil for one that doesn't
@@ -288,8 +439,15 @@ func readSkillMd(file string) (md *skillMd, ok bool) {
 // scanMarketplace is scanMarketplacePlugins: the skills/ folder of every
 // installation listed in ~/.claude/plugins/installed_plugins.json. Where
 // Node's loop throws (a malformed entry), the scan stops with what it has.
-func scanMarketplace(pluginsDir string) []*jsonx.Object {
-	raw, err := os.ReadFile(filepath.Join(pluginsDir, "installed_plugins.json"))
+func scanMarketplace(pluginsDir string, g scanGuard) []*jsonx.Object {
+	if g.skipTCC && g.isTCCProtected(resolveSymlinksNoFollow(pluginsDir, g)) {
+		return nil
+	}
+	installed := filepath.Join(pluginsDir, "installed_plugins.json")
+	if g.skipTCC && g.isTCCProtected(resolveSymlinksNoFollow(installed, g)) {
+		return nil
+	}
+	raw, err := os.ReadFile(installed)
 	if err != nil {
 		return nil
 	}
@@ -337,10 +495,17 @@ func scanMarketplace(pluginsDir string) []*jsonx.Object {
 				return out // path.join throws
 			}
 			skillsDir := filepath.Join(p, "skills")
+			if g.skipTCC {
+				resolved := resolveSymlinksNoFollow(skillsDir, g)
+				if g.isTCCProtected(resolved) {
+					log.Printf("[Skills] Skipping %s: resolves into a TCC-protected folder (%s)", skillsDir, resolved)
+					continue
+				}
+			}
 			if _, err := os.Stat(skillsDir); err != nil {
 				continue
 			}
-			out = append(out, scanDir(skillsDir, "marketplace")...)
+			out = append(out, scanDirGuarded(skillsDir, "marketplace", g)...)
 		}
 	}
 	return out
