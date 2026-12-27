@@ -43,16 +43,16 @@ func TestBuildSynthesisMetadataCapsOriginAnchors(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := validatedMemoryAnchors(meta.Val("originAnchors"))
-	if len(got) != maxOriginAnchors {
-		t.Fatalf("kept %d anchors, want %d", len(got), maxOriginAnchors)
+	if len(got) != maxAnchors {
+		t.Fatalf("kept %d anchors, want %d", len(got), maxAnchors)
 	}
-	if got[0] != anchors[0] {
-		t.Errorf("earliest anchor = %+v, want %+v", got[0], anchors[0])
-	}
-	recent := anchors[len(anchors)-(maxOriginAnchors-1):]
-	for i, want := range recent {
-		if got[i+1] != want {
-			t.Errorf("recent anchor %d = %+v, want %+v", i, got[i+1], want)
+	half := maxAnchors / 2
+	for i := 0; i < half; i++ {
+		if got[i] != anchors[i] {
+			t.Errorf("early anchor %d = %+v, want %+v", i, got[i], anchors[i])
+		}
+		if got[half+i] != anchors[len(anchors)-half+i] {
+			t.Errorf("late anchor %d = %+v, want %+v", i, got[half+i], anchors[len(anchors)-half+i])
 		}
 	}
 	for i := 1; i < len(got); i++ {
@@ -66,33 +66,29 @@ func TestMemoryTemporalContextIsBounded(t *testing.T) {
 	anchors := manyAnchors(400, "Asia/Shanghai")
 	m := anchorMemory(t, "big", anchors)
 	got := memoryTemporalContext(m)
-	if len(got) > maxTemporalAnchorSummaryChars+200 {
+	if len(got) > 400 {
 		t.Fatalf("temporal context is %d chars: %s", len(got), got)
 	}
 	if !strings.Contains(got, anchors[0].sentAt) || !strings.Contains(got, anchors[len(anchors)-1].sentAt) {
 		t.Errorf("missing first/last time: %s", got)
 	}
-	if !strings.Contains(got, "400 anchors") {
-		t.Errorf("missing anchor count: %s", got)
+	if !strings.Contains(got, "400 source messages") {
+		t.Errorf("missing source count: %s", got)
 	}
-	if strings.Contains(got, `"messageId"`) {
-		t.Errorf("renders raw anchor JSON: %s", got)
+	if strings.Contains(got, `"messageId"`) || strings.Contains(got, "m-0000") {
+		t.Errorf("renders raw anchor ids: %s", got)
 	}
-	one := memoryTemporalContext(anchorMemory(t, "one", anchors[:1]))
-	if !strings.Contains(one, anchors[0].sentAt) || !strings.Contains(one, "Asia/Shanghai") {
-		t.Errorf("single anchor context: %s", one)
+	// Many distinct long zones are capped to three plus a count.
+	zones := []string{"Zone/One", "Zone/Two", "Zone/Three", "Zone/Four", "Zone/Five"}
+	for i := range anchors {
+		anchors[i].timeZone = zones[i%len(zones)] + strings.Repeat("A", 80)
 	}
-	// Long zones fall back to a summary without them, still within the cap.
-	long := manyAnchors(400, strings.Repeat("A", 100))
-	summary := temporalAnchorSummary(long)
-	if len(summary) > maxTemporalAnchorSummaryChars {
-		t.Fatalf("summary is %d chars, cap %d", len(summary), maxTemporalAnchorSummaryChars)
+	summary := sourceSpan(anchors)
+	if len(summary) > 500 {
+		t.Fatalf("summary is %d chars: %s", len(summary), summary)
 	}
-	if !strings.Contains(summary, long[0].sentAt) || !strings.Contains(summary, long[len(long)-1].sentAt) {
-		t.Errorf("fallback summary lacks first/last time: %s", summary)
-	}
-	if strings.Contains(summary, "AAAA") {
-		t.Errorf("fallback summary still carries long zones: %s", summary)
+	if !strings.Contains(summary, "and 2 more") {
+		t.Errorf("missing capped zone count: %s", summary)
 	}
 }
 
@@ -118,7 +114,25 @@ func TestFormatMemoriesForContextBoundsTwentyMemories(t *testing.T) {
 	if strings.Contains(out, `"messageId"`) {
 		t.Fatal("formatted context renders raw anchor JSON")
 	}
-	if strings.Count(out, "400 anchors") != 20 {
-		t.Fatalf("expected 20 bounded anchor summaries, got %d", strings.Count(out, "400 anchors"))
+	if strings.Count(out, "400 source messages") != 20 {
+		t.Fatalf("expected 20 bounded source spans, got %d", strings.Count(out, "400 source messages"))
+	}
+}
+
+func TestLegacyAnchorsStillAcceptedForIdentity(t *testing.T) {
+	anchors := manyAnchors(300, "Asia/Shanghai")
+	legacy := make([]any, len(anchors))
+	for i, a := range anchors {
+		legacy[i] = a.object()
+	}
+	if got := validatedMemoryAnchors(legacy); len(got) != 300 {
+		t.Fatalf("validated %d legacy anchors, want 300", len(got))
+	}
+	changed := append([]anchor(nil), anchors...)
+	changed[150].messageID = "other"
+	a := anchorMemory(t, "a", anchors)
+	b := anchorMemory(t, "b", changed)
+	if temporalDuplicateIdentity(a) == temporalDuplicateIdentity(b) {
+		t.Fatal("identity ignored a stored anchor outside the capped window")
 	}
 }

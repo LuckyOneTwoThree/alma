@@ -618,11 +618,11 @@ private struct UserBubble: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .sendRippleLeaf()
                         // Hidden while the composer's words fly into it, or
                         // its bubble comes from the queue.
                         .sendFlightTarget(rowID ?? item.id)
                         .bubbleSpot(.chat, rowID ?? item.id, leaves: item.id.hasPrefix("sending-"))
-                        .sendRippleLeaf()
                         .contextMenu { Deferred {
                             let plain = HerdrQuote.plainText(text)
                             if let quote, !item.id.hasPrefix("sending-") {
@@ -869,7 +869,11 @@ private struct NoticeView: View {
 
     var body: some View {
         let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if let command = SlashCommand(text) {
+        if let summary = item.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            // Codex wrote pages for itself when it compacted the context
+            // (X: elespitter): shown when asked for, as in Alma's own chats.
+            CompactionSeam(summary: summary)
+        } else if let command = SlashCommand(text) {
             let run = runs.run[item.id] ?? 1
             if run > 1 {
                 CommandRerunLine(command: command, run: run, time: item.time)

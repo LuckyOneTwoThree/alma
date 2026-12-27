@@ -6,8 +6,10 @@ package memories
 import (
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -296,76 +298,48 @@ func validatedMemoryAnchors(v any) []anchor {
 	return out
 }
 
-// maxOriginAnchors caps the source-message anchors a synthesized memory
-// keeps: the earliest anchor plus the most recent ones. A cluster merged
-// over many sleep runs would otherwise copy every member's anchors into
-// each synthesis, growing metadata without bound.
-const maxOriginAnchors = 32
+// maxAnchors is MAX_MEMORY_ANCHORS: a merged memory keeps this many
+// sources at most.
+const maxAnchors = 24
 
-// maxTemporalAnchorSummaryChars bounds the anchor summary rendered into
-// prompts by memoryTemporalContext.
-const maxTemporalAnchorSummaryChars = 240
-
-// anchorLess orders anchors by sent-at, then message id and zone.
-func anchorLess(a, b anchor) bool {
-	if a.sentAt != b.sentAt {
-		return a.sentAt < b.sentAt
-	}
-	if a.messageID != b.messageID {
-		return utf16Less(a.messageID, b.messageID)
-	}
-	return utf16Less(a.timeZone, b.timeZone)
-}
-
-// capOriginAnchors sorts anchors by time and keeps the earliest plus the
-// most recent maxOriginAnchors-1.
-func capOriginAnchors(as []anchor) []anchor {
-	if len(as) == 0 {
+// cappedAnchors is cappedMemoryAnchors(anchors): all of a few, else the
+// earliest and the latest ones, which carry the span the memory covers.
+// Every nightly tidy joined the lists and nothing cut them, so some
+// memories held hundreds (Discord: LagunAPaTa).
+func cappedAnchors(as []anchor) []anchor {
+	if len(as) <= maxAnchors {
 		return as
 	}
-	sorted := append([]anchor(nil), as...)
-	sort.SliceStable(sorted, func(i, j int) bool { return anchorLess(sorted[i], sorted[j]) })
-	if len(sorted) <= maxOriginAnchors {
-		return sorted
-	}
-	out := make([]anchor, 0, maxOriginAnchors)
-	out = append(out, sorted[0])
-	out = append(out, sorted[len(sorted)-(maxOriginAnchors-1):]...)
-	return out
+	byTime := slices.Clone(as)
+	// ISO strings: their order is the time's.
+	slices.SortStableFunc(byTime, func(a, b anchor) int { return strings.Compare(a.sentAt, b.sentAt) })
+	return append(byTime[:maxAnchors/2:maxAnchors/2], byTime[len(byTime)-maxAnchors/2:]...)
 }
 
-// temporalAnchorSummary renders anchors as a bounded summary: the earliest
-// and latest anchor with their zones, and how many there are.
-func temporalAnchorSummary(as []anchor) string {
-	if len(as) == 0 {
-		return ""
-	}
-	first, last := as[0], as[0]
-	for _, a := range as[1:] {
-		if anchorLess(a, first) {
-			first = a
-		}
-		if anchorLess(last, a) {
-			last = a
+// sourceSpan is sourceSpan(anchors), what the model reads of a memory's
+// sources: when they were sent and in which time zones. Not their ids,
+// which say nothing to it.
+func sourceSpan(as []anchor) string {
+	first, last := as[0].sentAt, as[0].sentAt
+	var zones []string
+	for _, a := range as {
+		first, last = min(first, a.sentAt), max(last, a.sentAt)
+		if !slices.Contains(zones, a.timeZone) {
+			zones = append(zones, a.timeZone)
 		}
 	}
-	var s string
+	zone := strings.Join(zones, ", ")
+	if len(zones) > 3 {
+		zone = strings.Join(zones[:3], ", ") + " and " + strconv.Itoa(len(zones)-3) + " more"
+	}
 	if len(as) == 1 {
-		s = "1 anchor: " + first.sentAt + " (" + first.timeZone + ")"
-	} else {
-		s = strconv.Itoa(len(as)) + " anchors: first " + first.sentAt + " (" + first.timeZone + ") ... last " + last.sentAt + " (" + last.timeZone + ")"
+		return "source message sent-at: " + first + ", timezone: " + zone
 	}
-	if len(s) > maxTemporalAnchorSummaryChars {
-		if len(as) == 1 {
-			s = "1 anchor: " + first.sentAt
-		} else {
-			s = strconv.Itoa(len(as)) + " anchors: first " + first.sentAt + " ... last " + last.sentAt
-		}
+	span := first
+	if first != last {
+		span += " to " + last
 	}
-	if len(s) > maxTemporalAnchorSummaryChars {
-		s = s[:maxTemporalAnchorSummaryChars]
-	}
-	return s
+	return strconv.Itoa(len(as)) + " source messages sent-at: " + span + ", timezone: " + zone
 }
 
 // memoryTemporalContext is memoryTemporalContext(memory).
@@ -379,7 +353,7 @@ func memoryTemporalContext(m *sleepMemory) string {
 	}
 	src := "original message time/timezone unknown"
 	if len(anchors) > 0 {
-		src = "source-message anchors: " + temporalAnchorSummary(anchors)
+		src = sourceSpan(anchors)
 	}
 	return "[Memory saved-at: " + savedAt + "; " + src + "; saved-at is NOT event/due/completion time.]"
 }
@@ -503,7 +477,7 @@ func buildSynthesisMetadata(cluster []*sleepMemory, rep *sleepMemory, durability
 		out.Set("importance", imp)
 	}
 	out.Set("accessCount", maxAccess)
-	final := capOriginAnchors(validatedMemoryAnchors(anchors))
+	final := cappedAnchors(validatedMemoryAnchors(anchors))
 	fa := make([]any, len(final))
 	for i, a := range final {
 		fa[i] = a.object()

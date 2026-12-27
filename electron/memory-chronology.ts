@@ -32,53 +32,45 @@ export function memoryAnchorsFromMessages(messages: Array<{ id: string; role: st
     );
 }
 
-// Caps the source-message anchors a synthesized memory keeps: the earliest
-// anchor plus the most recent ones. A cluster merged over many sleep runs
-// would otherwise copy every member's anchors into each synthesis, growing
-// metadata without bound.
-export const MAX_ORIGIN_ANCHORS = 32;
+/** A merged memory keeps this many sources at most. */
+export const MAX_MEMORY_ANCHORS = 24;
 
-// Bounds the anchor summary rendered into prompts by memoryTemporalContext.
-export const MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS = 240;
-
-function compareAnchors(a: MemoryOriginAnchor, b: MemoryOriginAnchor): number {
-    if (a.sentAt !== b.sentAt) return a.sentAt < b.sentAt ? -1 : 1;
-    if (a.messageId !== b.messageId) return a.messageId < b.messageId ? -1 : 1;
-    if (a.timeZone !== b.timeZone) return a.timeZone < b.timeZone ? -1 : 1;
-    return 0;
+/**
+ * The sources a merge keeps: all of a few, else the earliest and the latest
+ * ones, which carry the span the memory covers. Every nightly tidy joined
+ * the lists and nothing cut them, so some memories held hundreds (Discord:
+ * LagunAPaTa).
+ */
+export function cappedMemoryAnchors(anchors: MemoryOriginAnchor[]): MemoryOriginAnchor[] {
+    if (anchors.length <= MAX_MEMORY_ANCHORS) return anchors;
+    // ISO strings: their order is the time's.
+    const byTime = [...anchors].sort((a, b) => (a.sentAt < b.sentAt ? -1 : a.sentAt > b.sentAt ? 1 : 0));
+    const half = MAX_MEMORY_ANCHORS / 2;
+    return [...byTime.slice(0, half), ...byTime.slice(-half)];
 }
 
-export function capOriginAnchors(anchors: MemoryOriginAnchor[]): MemoryOriginAnchor[] {
-    if (anchors.length === 0) return anchors;
-    const sorted = [...anchors].sort(compareAnchors);
-    if (sorted.length <= MAX_ORIGIN_ANCHORS) return sorted;
-    return [sorted[0], ...sorted.slice(sorted.length - (MAX_ORIGIN_ANCHORS - 1))];
-}
-
-export function temporalAnchorSummary(anchors: MemoryOriginAnchor[]): string {
-    if (anchors.length === 0) return '';
-    let first = anchors[0];
-    let last = anchors[0];
-    for (const a of anchors.slice(1)) {
-        if (compareAnchors(a, first) < 0) first = a;
-        if (compareAnchors(last, a) < 0) last = a;
+/**
+ * What the model reads of a memory's sources: when they were sent and in
+ * which time zones. Not their ids, which say nothing to it.
+ */
+function sourceSpan(anchors: MemoryOriginAnchor[]): string {
+    let first = anchors[0].sentAt;
+    let last = first;
+    for (const { sentAt } of anchors) {
+        if (sentAt < first) first = sentAt;
+        if (sentAt > last) last = sentAt;
     }
-    let s =
-        anchors.length === 1
-            ? `1 anchor: ${first.sentAt} (${first.timeZone})`
-            : `${anchors.length} anchors: first ${first.sentAt} (${first.timeZone}) ... last ${last.sentAt} (${last.timeZone})`;
-    if (s.length > MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS) {
-        s = anchors.length === 1 ? `1 anchor: ${first.sentAt}` : `${anchors.length} anchors: first ${first.sentAt} ... last ${last.sentAt}`;
-    }
-    if (s.length > MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS) s = s.slice(0, MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS);
-    return s;
+    const zones = [...new Set(anchors.map(anchor => anchor.timeZone))];
+    const zone = zones.length > 3 ? `${zones.slice(0, 3).join(', ')} and ${zones.length - 3} more` : zones.join(', ');
+    if (anchors.length === 1) return `source message sent-at: ${first}, timezone: ${zone}`;
+    return `${anchors.length} source messages sent-at: ${first === last ? first : `${first} to ${last}`}, timezone: ${zone}`;
 }
 
 export function memoryTemporalContext(memory: { createdAt: string; metadata: unknown }): string {
     const metadata = memory.metadata && typeof memory.metadata === 'object' ? (memory.metadata as Record<string, unknown>) : {};
     const anchors = validatedMemoryAnchors(metadata.originAnchors);
     const savedAt = Number.isFinite(Date.parse(memory.createdAt)) ? new Date(memory.createdAt).toISOString() : 'unknown';
-    return `[Memory saved-at: ${savedAt}; ${anchors.length ? `source-message anchors: ${temporalAnchorSummary(anchors)}` : 'original message time/timezone unknown'}; saved-at is NOT event/due/completion time.]`;
+    return `[Memory saved-at: ${savedAt}; ${anchors.length ? sourceSpan(anchors) : 'original message time/timezone unknown'}; saved-at is NOT event/due/completion time.]`;
 }
 
 /** Equal wording with different original dates may describe different events. */

@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildEffectiveMessages } from './compaction-view';
 import {
-    MAX_ORIGIN_ANCHORS,
-    MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS,
     memoryAnchorsFromMessages,
     memoryTemporalContext,
-    temporalAnchorSummary,
     validatedMemoryAnchors,
     temporalDuplicateIdentity,
     requiresTemporalMediation,
@@ -68,57 +65,35 @@ describe('memory original-date provenance', () => {
             { ...base, id: 'fixture2', metadata: { originAnchors: [two] } },
         ];
         const metadata = buildSynthesisMetadata(cluster, cluster[0], 'temporary');
-        expect(metadata.originAnchors).toEqual([two, one]);
+        expect(metadata.originAnchors).toEqual([one, two]);
         expect(memoryTemporalContext({ createdAt: '2026-09-13T02:00:00Z', metadata })).toContain('America/New_York');
     });
-    it('caps originAnchors across synthesis, keeping the earliest and most recent anchors in time order', () => {
-        const base = Date.parse('2026-01-01T00:00:00.000Z');
-        const anchors = Array.from({ length: 300 }, (_, i) => ({
-            messageId: `m-${String(i).padStart(4, '0')}`,
-            sentAt: new Date(base + i * 3600_000).toISOString(),
-            timeZone: 'Asia/Shanghai',
-        }));
-        const baseMemory: Omit<Memory, 'metadata'> = {
-            id: 'fixture',
-            content: 'Planned, not completed',
-            createdAt: '2026-12-01T00:00:00Z',
-            updatedAt: '2026-12-01T00:00:00Z',
-            threadId: null,
-            messageId: null,
-            userId: null,
-        };
-        const cluster: Memory[] = [
-            { ...baseMemory, id: 'a', metadata: { originAnchors: anchors.slice(150) } },
-            { ...baseMemory, id: 'b', metadata: { originAnchors: anchors.slice(0, 150) } },
-        ];
-        const metadata = buildSynthesisMetadata(cluster, cluster[0], 'permanent');
-        const kept = validatedMemoryAnchors(metadata.originAnchors);
-        expect(kept).toHaveLength(MAX_ORIGIN_ANCHORS);
-        expect(kept[0]).toEqual(anchors[0]);
-        expect(kept.slice(1)).toEqual(anchors.slice(anchors.length - (MAX_ORIGIN_ANCHORS - 1)));
-        for (let i = 1; i < kept.length; i++) {
-            expect(kept[i].sentAt >= kept[i - 1].sentAt).toBe(true);
-        }
+    // Discord: LagunAPaTa. The model read every source's id and time, and a
+    // memory merged night after night held hundreds.
+    const at = (i: number, timeZone = 'Asia/Shanghai') => ({ messageId: `msg-${i}`, sentAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), timeZone });
+    const line = (...originAnchors: object[]) => memoryTemporalContext({ createdAt: '2026-09-13T02:00:00Z', metadata: { originAnchors } });
+    it('tells the model when the sources were sent, in one short line, never their ids', () => {
+        expect(line(at(0))).toBe(
+            '[Memory saved-at: 2026-09-13T02:00:00.000Z; source message sent-at: 2026-01-01T00:00:00.000Z, timezone: Asia/Shanghai; saved-at is NOT event/due/completion time.]'
+        );
+        expect(line(at(4), at(0), at(2))).toContain('; 3 source messages sent-at: 2026-01-01T00:00:00.000Z to 2026-01-05T00:00:00.000Z, timezone: Asia/Shanghai; ');
+        expect(line(at(0), { ...at(0), messageId: 'other' })).toContain('; 2 source messages sent-at: 2026-01-01T00:00:00.000Z, timezone: Asia/Shanghai; ');
+        expect(line(at(0, 'Asia/Tokyo'), at(1, 'Asia/Shanghai'), at(2, 'Europe/Paris'), at(3, 'America/New_York'), at(4, 'America/Chicago'))).toContain(
+            'timezone: Asia/Tokyo, Asia/Shanghai, Europe/Paris and 2 more; '
+        );
+        const old = line(...Array.from({ length: 400 }, (_, i) => at(i)));
+        expect(old).not.toContain('msg-');
+        expect(old.length).toBeLessThan(260);
     });
-    it('renders a bounded temporal summary instead of the full anchor JSON', () => {
-        const base = Date.parse('2026-01-01T00:00:00.000Z');
-        const anchors = Array.from({ length: 400 }, (_, i) => ({
-            messageId: `m-${String(i).padStart(4, '0')}`,
-            sentAt: new Date(base + i * 3600_000).toISOString(),
-            timeZone: 'Asia/Shanghai',
-        }));
-        const context = memoryTemporalContext({ createdAt: '2026-12-01T00:00:00Z', metadata: { originAnchors: anchors } });
-        expect(context.length).toBeLessThanOrEqual(MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS + 200);
-        expect(context).toContain(anchors[0].sentAt);
-        expect(context).toContain(anchors[anchors.length - 1].sentAt);
-        expect(context).toContain('400 anchors');
-        expect(context).not.toContain('"messageId"');
-        const long = anchors.map(a => ({ ...a, timeZone: 'A'.repeat(100) }));
-        const summary = temporalAnchorSummary(long);
-        expect(summary.length).toBeLessThanOrEqual(MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS);
-        expect(summary).toContain(long[0].sentAt);
-        expect(summary).toContain(long[long.length - 1].sentAt);
-        expect(summary).not.toContain('AAAA');
+    it('keeps the earliest and the latest sources of a memory merged from many', () => {
+        const base = { id: 'm', content: 'c', createdAt: '2026-09-13T02:00:00Z', updatedAt: '2026-09-13T02:00:00Z', threadId: null, messageId: null, userId: null };
+        const all = Array.from({ length: 100 }, (_, i) => at(i));
+        const merge = (n: number) =>
+            buildSynthesisMetadata([{ ...base, metadata: { originAnchors: all.slice(1, n).reverse() } }, { ...base, id: 'n', metadata: { originAnchors: [all[0]] } }] as Memory[], { ...base, metadata: {} } as Memory, 'temporary')
+                .originAnchors as Array<{ messageId: string }>;
+        expect(merge(24)).toHaveLength(24);
+        expect(merge(24)[0].messageId).toBe('msg-23');
+        expect(merge(100).map(a => a.messageId)).toEqual([...all.slice(0, 12), ...all.slice(88)].map(a => a.messageId));
     });
     it('still accepts legacy anchor lists and keeps full stored anchors for duplicate identity', () => {
         const base = Date.parse('2026-01-01T00:00:00.000Z');
