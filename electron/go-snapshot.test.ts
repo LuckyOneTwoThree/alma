@@ -1,10 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { useGoCallFrame } from './go-call-frame';
+import { createSnapshotInGo, GoSnapshotTimeoutError, useGoSnapshot as setGoSnapshot } from './go-snapshot';
 
 async function fakeGo(status: number, answer: unknown) {
-    let got: any;
+    let got: unknown;
     const server = http.createServer((rq, rs) => {
         let body = '';
         rq.on('data', c => (body += c));
@@ -17,11 +19,32 @@ async function fakeGo(status: number, answer: unknown) {
         });
     });
     await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
-    useGoSnapshot(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, 'sec');
+    setGoSnapshot(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, 'sec');
     return { body: () => got, close: () => new Promise<void>(r => server.close(() => r())) };
 }
 
-afterEach(() => useGoSnapshot('', ''));
+async function hangingGo() {
+    const sockets = new Set<Socket>();
+    const server = http.createServer(() => {});
+    server.on('connection', socket => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    setGoSnapshot(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, 'sec');
+    return {
+        close: () =>
+            new Promise<void>(r => {
+                for (const socket of sockets) socket.destroy();
+                server.close(() => r());
+            }),
+    };
+}
+
+afterEach(() => {
+    setGoSnapshot('', '');
+    useGoCallFrame(null);
+});
 
 describe('go-snapshot (turn begin S2)', () => {
     it('is off without a server', async () => {
@@ -60,5 +83,22 @@ describe('go-snapshot (turn begin S2)', () => {
                 await go.close();
             }
         }
+    });
+
+    it('throws a timeout instead of falling back when Go does not answer', async () => {
+        const go = await hangingGo();
+        try {
+            await expect(createSnapshotInGo('/w', 'm', 50)).rejects.toBeInstanceOf(GoSnapshotTimeoutError);
+        } finally {
+            await go.close();
+        }
+    });
+
+    it('treats a go_call timeout as a timeout, not a fallback', async () => {
+        setGoSnapshot('http://127.0.0.1:1', 'sec');
+        useGoCallFrame(async () => {
+            throw new Error('go_call /__alma_go/turn/snapshot: no answer from Go');
+        });
+        await expect(createSnapshotInGo('/w', 'm')).rejects.toBeInstanceOf(GoSnapshotTimeoutError);
     });
 });

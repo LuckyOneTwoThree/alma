@@ -140,3 +140,20 @@ func TestCreateSessionRoute(t *testing.T) {
 		t.Fatalf("outputs dir missing: %v", err)
 	}
 }
+
+func TestCreateSessionDefaultRoot(t *testing.T) {
+	db := sessionDB(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	svc := &Service{DB: func() *sql.DB { return db }}
+	r := router.New("")
+	svc.Register(r)
+
+	o := routetest.Obj(t, r, http.MethodPost, "/api/workspaces/session", `{"name":"Default","slug":"default"}`, 201)
+	day := time.Now().Format("2006-01-02")
+	wantPath := filepath.Join(home, "Documents", "Alma", day, "default")
+	if o.Val("path") != wantPath {
+		t.Fatalf("default session path = %v, want %s", o.Val("path"), wantPath)
+	}
+}
