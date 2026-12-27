@@ -117,6 +117,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/pip"
 	"github.com/yetone/alma/server-go/internal/plan"
 	"github.com/yetone/alma/server-go/internal/planmode"
+	"github.com/yetone/alma/server-go/internal/pluginchannels"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/poppy"
@@ -258,6 +259,7 @@ type Server struct {
 	FeishuBrain   *feishubridge.Service           // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
 	WeixinBrain   *weixinbridge.Service           // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
 	Raft          *raftbridge.Service             // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
+	PluginChats   *pluginchannels.Service         // chats that plugins carry in (#382)
 	Dingtalk      *dingtalk.Service               // the DingTalk robot (yetone/alma-releases#960): Go's alone
 	Crystal       *crystal.Service                // 结晶 routes and turn-end extractor (B21)
 	Briefs        *threadbriefs.Service           // the brief pipeline (B85)
@@ -2088,6 +2090,7 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	s.PluginChats = s.newPluginChannels()
 	// G284: the raft.build agent (RaftBridge) is Go's; Node makes none.
 	if raftOwned(r) {
 		home, _ := os.UserHomeDir()
@@ -3108,6 +3111,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	if s.WeixinBrain != nil {
 		stop("weixin", s.WeixinBrain.Close)
 	}
+	if s.PluginChats != nil {
+		stop("plugin-channels", s.PluginChats.Close)
+	}
 	if s.Raft != nil {
 		stop("raft", s.Raft.Close)
 	}
@@ -3488,6 +3494,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Personal.ServeNode(w, r)
+		return
+	}
+	if s.PluginChats != nil && r.Method == http.MethodPost && r.URL.Path == pluginchannels.Path && s.fromNode(r) {
+		s.openDB()
+		s.PluginChats.ServeNode(w, r)
 		return
 	}
 	if s.WeixinBrain != nil && s.Registry.Enabled(weixin.Group) && r.Method == http.MethodPost && r.URL.Path == weixinbridge.Path && s.fromNode(r) {

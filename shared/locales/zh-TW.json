@@ -1812,7 +1812,22 @@
         },
         "channels": {
             "title": "頻道",
-            "showInChatList": "在工作階段列表中顯示頻道對話"
+            "showInChatList": "在工作階段列表中顯示頻道對話",
+            "plugin": {
+                "off": "連接它的外掛沒有在執行",
+                "empty": "傳一則訊息給這個帳號，聊天就會出現在這裡，等你允許",
+                "waiting": "等你允許",
+                "private": "私訊",
+                "group": "群組",
+                "mine": "這是我",
+                "mineHint": "機器人在這裡會使用它的記憶和工作區。別人的私訊請不要開啟",
+                "allow": "允許",
+                "onMention": "被 @ 時回覆",
+                "always": "每則訊息都回覆",
+                "tools": "允許機器人在這裡使用工具",
+                "toolsHint": "開啟後，在這個聊天裡發言的人都能讓它在這台電腦上執行指令、讀取檔案",
+                "noBot": "這個機器人已被刪除，請重新選擇"
+            }
         },
         "providers": {
             "title": "供應商",
@@ -5315,6 +5330,8 @@
     },
     "commandPalette": {
         "openBeside": "在側邊以分割畫面開啟",
+        "on": "開",
+        "off": "關",
         "removeRecent": "從歷史中移除",
         "placeholder": "搜尋對話、檔案、設定、操作…",
         "searching": "搜尋中…",

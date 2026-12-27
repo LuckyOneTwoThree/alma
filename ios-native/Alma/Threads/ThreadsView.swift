@@ -521,7 +521,7 @@ struct ThreadsView: View {
 
     /// Projects a new chat can be started in: root, durable workspaces.
     private var projects: [Workspace] {
-        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+        app.orderedProjects
     }
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -551,10 +551,8 @@ struct ThreadsView: View {
         // Background runs are off the list (the foot has a row for them),
         // unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { calls.contains($0.id) || !Self.tucked($0, favorited: app.isFavorited($0)) } }
-        return base.filter { t in
-            t.displayTitle.localizedCaseInsensitiveContains(q)
-                || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
-        }
+        let search = ChatSearch(q, projects: app.threadProjects)
+        return base.filter(search.finds)
     }
 
     /// What `rows` lays out, worked out over every chat.
@@ -2708,7 +2706,7 @@ struct ThreadsView: View {
                     .ignoresSafeArea()
                     .onTapGesture { closePalette() }
                     .transition(.opacity)
-                ChatPalette(chats: app.recentChats, project: { app.workspace(for: $0)?.displayName },
+                ChatPalette(chats: app.recentChats, projects: app.threadProjects,
                             onOpen: { id in closePalette(); app.requestedThreadId = id },
                             onNewChat: { closePalette(); newChat(in: nil) },
                             onClose: closePalette)

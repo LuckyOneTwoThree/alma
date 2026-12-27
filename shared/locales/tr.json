@@ -1839,7 +1839,22 @@
     },
     "channels": {
       "title": "Kanallar",
-      "showInChatList": "Kanal sohbetlerini sohbet listesinde göster"
+      "showInChatList": "Kanal sohbetlerini sohbet listesinde göster",
+      "plugin": {
+        "off": "Bunu bağlayan eklenti çalışmıyor",
+        "empty": "Bu hesaba bir mesaj gönderin; sohbet izin vermeniz için burada görünür",
+        "waiting": "İzninizi bekliyor",
+        "private": "Özel sohbet",
+        "group": "Grup",
+        "mine": "Bu benim",
+        "mineHint": "Bot burada kendi belleğini ve çalışma alanını kullanır. Başkaları için kapalı bırakın",
+        "allow": "İzin ver",
+        "onMention": "Bahsedildiğinde yanıtlar",
+        "always": "Her mesajı yanıtlar",
+        "tools": "Botun burada araç kullanmasına izin ver",
+        "toolsHint": "O zaman bu sohbete yazan herkes, bota bu bilgisayarda komut çalıştırtabilir ve dosya okutabilir",
+        "noBot": "Bu bot silindi. Başka birini seçin"
+      }
     },
     "providers": {
       "title": "Sağlayıcılar",
@@ -5367,6 +5382,8 @@
   },
   "commandPalette": {
     "openBeside": "Yanı aç",
+    "on": "Açık",
+    "off": "Kapalı",
     "removeRecent": "Geçmişten kaldır",
     "placeholder": "Konu, dosya, ayar, eylem ara…",
     "searching": "Aranıyor…",
