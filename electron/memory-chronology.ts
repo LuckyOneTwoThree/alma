@@ -32,11 +32,53 @@ export function memoryAnchorsFromMessages(messages: Array<{ id: string; role: st
     );
 }
 
+// Caps the source-message anchors a synthesized memory keeps: the earliest
+// anchor plus the most recent ones. A cluster merged over many sleep runs
+// would otherwise copy every member's anchors into each synthesis, growing
+// metadata without bound.
+export const MAX_ORIGIN_ANCHORS = 32;
+
+// Bounds the anchor summary rendered into prompts by memoryTemporalContext.
+export const MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS = 240;
+
+function compareAnchors(a: MemoryOriginAnchor, b: MemoryOriginAnchor): number {
+    if (a.sentAt !== b.sentAt) return a.sentAt < b.sentAt ? -1 : 1;
+    if (a.messageId !== b.messageId) return a.messageId < b.messageId ? -1 : 1;
+    if (a.timeZone !== b.timeZone) return a.timeZone < b.timeZone ? -1 : 1;
+    return 0;
+}
+
+export function capOriginAnchors(anchors: MemoryOriginAnchor[]): MemoryOriginAnchor[] {
+    if (anchors.length === 0) return anchors;
+    const sorted = [...anchors].sort(compareAnchors);
+    if (sorted.length <= MAX_ORIGIN_ANCHORS) return sorted;
+    return [sorted[0], ...sorted.slice(sorted.length - (MAX_ORIGIN_ANCHORS - 1))];
+}
+
+export function temporalAnchorSummary(anchors: MemoryOriginAnchor[]): string {
+    if (anchors.length === 0) return '';
+    let first = anchors[0];
+    let last = anchors[0];
+    for (const a of anchors.slice(1)) {
+        if (compareAnchors(a, first) < 0) first = a;
+        if (compareAnchors(last, a) < 0) last = a;
+    }
+    let s =
+        anchors.length === 1
+            ? `1 anchor: ${first.sentAt} (${first.timeZone})`
+            : `${anchors.length} anchors: first ${first.sentAt} (${first.timeZone}) ... last ${last.sentAt} (${last.timeZone})`;
+    if (s.length > MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS) {
+        s = anchors.length === 1 ? `1 anchor: ${first.sentAt}` : `${anchors.length} anchors: first ${first.sentAt} ... last ${last.sentAt}`;
+    }
+    if (s.length > MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS) s = s.slice(0, MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS);
+    return s;
+}
+
 export function memoryTemporalContext(memory: { createdAt: string; metadata: unknown }): string {
     const metadata = memory.metadata && typeof memory.metadata === 'object' ? (memory.metadata as Record<string, unknown>) : {};
     const anchors = validatedMemoryAnchors(metadata.originAnchors);
     const savedAt = Number.isFinite(Date.parse(memory.createdAt)) ? new Date(memory.createdAt).toISOString() : 'unknown';
-    return `[Memory saved-at: ${savedAt}; ${anchors.length ? `source-message anchors: ${JSON.stringify(anchors)}` : 'original message time/timezone unknown'}; saved-at is NOT event/due/completion time.]`;
+    return `[Memory saved-at: ${savedAt}; ${anchors.length ? `source-message anchors: ${temporalAnchorSummary(anchors)}` : 'original message time/timezone unknown'}; saved-at is NOT event/due/completion time.]`;
 }
 
 /** Equal wording with different original dates may describe different events. */

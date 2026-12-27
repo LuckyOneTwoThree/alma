@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildEffectiveMessages } from './compaction-view';
 import {
+    MAX_ORIGIN_ANCHORS,
+    MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS,
     memoryAnchorsFromMessages,
     memoryTemporalContext,
+    temporalAnchorSummary,
     validatedMemoryAnchors,
     temporalDuplicateIdentity,
     requiresTemporalMediation,
@@ -65,7 +68,69 @@ describe('memory original-date provenance', () => {
             { ...base, id: 'fixture2', metadata: { originAnchors: [two] } },
         ];
         const metadata = buildSynthesisMetadata(cluster, cluster[0], 'temporary');
-        expect(metadata.originAnchors).toEqual([one, two]);
+        expect(metadata.originAnchors).toEqual([two, one]);
         expect(memoryTemporalContext({ createdAt: '2026-09-13T02:00:00Z', metadata })).toContain('America/New_York');
+    });
+    it('caps originAnchors across synthesis, keeping the earliest and most recent anchors in time order', () => {
+        const base = Date.parse('2026-01-01T00:00:00.000Z');
+        const anchors = Array.from({ length: 300 }, (_, i) => ({
+            messageId: `m-${String(i).padStart(4, '0')}`,
+            sentAt: new Date(base + i * 3600_000).toISOString(),
+            timeZone: 'Asia/Shanghai',
+        }));
+        const baseMemory: Omit<Memory, 'metadata'> = {
+            id: 'fixture',
+            content: 'Planned, not completed',
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-01T00:00:00Z',
+            threadId: null,
+            messageId: null,
+            userId: null,
+        };
+        const cluster: Memory[] = [
+            { ...baseMemory, id: 'a', metadata: { originAnchors: anchors.slice(150) } },
+            { ...baseMemory, id: 'b', metadata: { originAnchors: anchors.slice(0, 150) } },
+        ];
+        const metadata = buildSynthesisMetadata(cluster, cluster[0], 'permanent');
+        const kept = validatedMemoryAnchors(metadata.originAnchors);
+        expect(kept).toHaveLength(MAX_ORIGIN_ANCHORS);
+        expect(kept[0]).toEqual(anchors[0]);
+        expect(kept.slice(1)).toEqual(anchors.slice(anchors.length - (MAX_ORIGIN_ANCHORS - 1)));
+        for (let i = 1; i < kept.length; i++) {
+            expect(kept[i].sentAt >= kept[i - 1].sentAt).toBe(true);
+        }
+    });
+    it('renders a bounded temporal summary instead of the full anchor JSON', () => {
+        const base = Date.parse('2026-01-01T00:00:00.000Z');
+        const anchors = Array.from({ length: 400 }, (_, i) => ({
+            messageId: `m-${String(i).padStart(4, '0')}`,
+            sentAt: new Date(base + i * 3600_000).toISOString(),
+            timeZone: 'Asia/Shanghai',
+        }));
+        const context = memoryTemporalContext({ createdAt: '2026-12-01T00:00:00Z', metadata: { originAnchors: anchors } });
+        expect(context.length).toBeLessThanOrEqual(MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS + 200);
+        expect(context).toContain(anchors[0].sentAt);
+        expect(context).toContain(anchors[anchors.length - 1].sentAt);
+        expect(context).toContain('400 anchors');
+        expect(context).not.toContain('"messageId"');
+        const long = anchors.map(a => ({ ...a, timeZone: 'A'.repeat(100) }));
+        const summary = temporalAnchorSummary(long);
+        expect(summary.length).toBeLessThanOrEqual(MAX_TEMPORAL_ANCHOR_SUMMARY_CHARS);
+        expect(summary).toContain(long[0].sentAt);
+        expect(summary).toContain(long[long.length - 1].sentAt);
+        expect(summary).not.toContain('AAAA');
+    });
+    it('still accepts legacy anchor lists and keeps full stored anchors for duplicate identity', () => {
+        const base = Date.parse('2026-01-01T00:00:00.000Z');
+        const anchors = Array.from({ length: 300 }, (_, i) => ({
+            messageId: `m-${String(i).padStart(4, '0')}`,
+            sentAt: new Date(base + i * 3600_000).toISOString(),
+            timeZone: 'Asia/Shanghai',
+        }));
+        expect(validatedMemoryAnchors(anchors)).toHaveLength(300);
+        const changedMiddle = anchors.map((a, i) => (i === 150 ? { ...a, messageId: 'other' } : a));
+        expect(temporalDuplicateIdentity({ id: 'a', metadata: { originAnchors: anchors } })).not.toBe(
+            temporalDuplicateIdentity({ id: 'b', metadata: { originAnchors: changedMiddle } })
+        );
     });
 });
