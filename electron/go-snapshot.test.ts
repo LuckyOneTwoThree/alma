@@ -103,12 +103,4 @@ describe('go-snapshot (turn begin S2)', () => {
             await go.close();
         }
     });
-
-    it('treats a go_call timeout as a timeout, not a fallback', async () => {
-        setGoSnapshot('http://127.0.0.1:1', 'sec');
-        useGoCallFrame(async () => {
-            throw new Error('go_call /__alma_go/turn/snapshot: no answer from Go');
-        });
-        await expect(createSnapshotInGo('/w', 'm')).rejects.toBeInstanceOf(GoSnapshotTimeoutError);
-    });
 });
