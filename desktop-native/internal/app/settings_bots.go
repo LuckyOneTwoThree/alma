@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -166,7 +167,7 @@ func (a *App) botsLoadSoul(st *botsSettingsState, botID string) {
 			}
 			st.soulLoading = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.soulDraft, st.soulOf = soul, botID
@@ -622,7 +623,7 @@ func (a *App) botsBindChannel(st *botsSettingsState, botID, platform, chatID, na
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgBound", "Chat bound")
@@ -641,7 +642,7 @@ func (a *App) botsUnbindChannel(st *botsSettingsState, botID, platform, chatID s
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgUnbound", "Chat unbound")
@@ -833,6 +834,35 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 	})
 }
 
+// botsErrText is what the Bots & Rooms page shows for an API error. A taken
+// @handle is something people run into, so it names the handle and says what
+// to do instead of the raw "alma api 409: Bot slug @planner is already in use".
+func botsErrText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ae *api.Error
+	if errors.As(err, &ae) && ae.Status == 409 {
+		if slug, ok := botSlugTaken(ae.Message); ok {
+			return i18n.T("settings.bots.errSlugTaken", "The handle @{{slug}} is already in use. Pick another one.", "slug", slug)
+		}
+	}
+	return err.Error()
+}
+
+// botSlugTaken reads the server's "Bot slug @planner is already in use".
+func botSlugTaken(msg string) (string, bool) {
+	rest, ok := strings.CutPrefix(msg, "Bot slug @")
+	if !ok {
+		return "", false
+	}
+	slug, ok := strings.CutSuffix(rest, " is already in use")
+	if !ok || slug == "" {
+		return "", false
+	}
+	return slug, true
+}
+
 func (a *App) botsCreateFromTemplate(st *botsSettingsState, templateID string) {
 	if a.client == nil {
 		return
@@ -843,7 +873,7 @@ func (a *App) botsCreateFromTemplate(st *botsSettingsState, templateID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			a.botPut(b)
@@ -876,7 +906,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
@@ -920,7 +950,7 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgSavedProfile", "Saved bot profile")
@@ -952,7 +982,7 @@ func (a *App) botsSaveSoul(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgSavedSoul", "Saved SOUL.md")
@@ -971,7 +1001,7 @@ func (a *App) botsDelete(st *botsSettingsState, botID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			a.botDrop(botID)
@@ -993,7 +1023,7 @@ func (a *App) botsDecideProposal(st *botsSettingsState, proposalID, decision str
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			if decision == "approve" {
@@ -1016,7 +1046,7 @@ func (a *App) botsJoinGroup(st *botsSettingsState, botID string, body map[string
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgJoinedGroup", "Bot joined group chat")
@@ -1035,7 +1065,7 @@ func (a *App) botsLeaveGroup(st *botsSettingsState, botID, membershipID string) 
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgLeftGroup", "Bot left group chat")
@@ -1071,7 +1101,7 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.roomTitle = ""
@@ -1092,7 +1122,7 @@ func (a *App) botsDeleteRoom(st *botsSettingsState, threadID string) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
