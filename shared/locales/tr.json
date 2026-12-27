@@ -1839,7 +1839,22 @@
     },
     "channels": {
       "title": "Kanallar",
-      "showInChatList": "Kanal sohbetlerini sohbet listesinde göster"
+      "showInChatList": "Kanal sohbetlerini sohbet listesinde göster",
+      "plugin": {
+        "off": "Bunu bağlayan eklenti çalışmıyor",
+        "empty": "Bu hesaba bir mesaj gönderin; sohbet izin vermeniz için burada görünür",
+        "waiting": "İzninizi bekliyor",
+        "private": "Özel sohbet",
+        "group": "Grup",
+        "mine": "Bu benim",
+        "mineHint": "Bot burada kendi belleğini ve çalışma alanını kullanır. Başkaları için kapalı bırakın",
+        "allow": "İzin ver",
+        "onMention": "Bahsedildiğinde yanıtlar",
+        "always": "Her mesajı yanıtlar",
+        "tools": "Botun burada araç kullanmasına izin ver",
+        "toolsHint": "O zaman bu sohbete yazan herkes, bota bu bilgisayarda komut çalıştırtabilir ve dosya okutabilir",
+        "noBot": "Bu bot silindi. Başka birini seçin"
+      }
     },
     "providers": {
       "title": "Sağlayıcılar",
@@ -3056,6 +3071,7 @@
       "deliverAlma": "Sonuçlar görevin sohbetinde kalır.",
       "chatId": "Sohbet Kimliği",
       "noChats": "Henüz sohbet yok: bota bir kez mesaj gönderin veya bir sohbet kimliği yazın.",
+      "noPluginChats": "Henüz izin verilen sohbet yok: Ayarlar → Kanallar bölümünden birine izin verin.",
       "weixin": "WeChat",
       "saved": "Kaydedildi",
       "new": "Yeni görev",
@@ -4232,6 +4248,7 @@
       },
       "channels": "Kanallar",
       "channelsHint": "Buradaki sohbetler, Alma'da bu botun konuşmasını devam ettirir — her yerde tek bir bağlam.",
+      "pluginChatsHint": "Eklenti sohbetleri botla ayrı bir konuşma sürdürür.",
       "unbind": "Bağlantıyı Kes",
       "noChannels": "Henüz sohbet yok — önce Telegram, Discord, Feishu veya WeChat botuna mesaj gönderin.",
       "bindById": "Sohbet ID'siyle ekle…",
@@ -5367,6 +5384,8 @@
   },
   "commandPalette": {
     "openBeside": "Yanı aç",
+    "on": "Açık",
+    "off": "Kapalı",
     "removeRecent": "Geçmişten kaldır",
     "placeholder": "Konu, dosya, ayar, eylem ara…",
     "searching": "Aranıyor…",

@@ -1824,7 +1824,22 @@
         },
         "channels": {
             "title": "Kênh",
-            "showInChatList": "Hiện cuộc trò chuyện kênh trong danh sách trò chuyện"
+            "showInChatList": "Hiện cuộc trò chuyện kênh trong danh sách trò chuyện",
+            "plugin": {
+                "off": "Plugin kết nối mạng này chưa chạy",
+                "empty": "Gửi một tin nhắn tới tài khoản này, cuộc trò chuyện sẽ hiện ở đây để bạn cho phép",
+                "waiting": "Đang chờ bạn cho phép",
+                "private": "Trò chuyện riêng",
+                "group": "Nhóm",
+                "mine": "Đây là tôi",
+                "mineHint": "Bot dùng bộ nhớ và không gian làm việc của nó ở đây. Hãy để tắt với người khác",
+                "allow": "Cho phép",
+                "onMention": "Trả lời khi được nhắc đến",
+                "always": "Trả lời mọi tin nhắn",
+                "tools": "Cho bot dùng công cụ ở đây",
+                "toolsHint": "Khi đó bất kỳ ai nhắn trong cuộc trò chuyện này đều có thể khiến bot chạy lệnh và đọc tệp trên máy tính này",
+                "noBot": "Bot này đã bị xóa. Hãy chọn bot khác"
+            }
         },
         "providers": {
             "title": "Nhà cung cấp",
@@ -3041,6 +3056,7 @@
             "deliverAlma": "Kết quả được giữ trong cuộc trò chuyện của tác vụ.",
             "chatId": "Chat ID",
             "noChats": "Chưa có cuộc trò chuyện: nhắn cho bot một lần, hoặc nhập chat ID.",
+            "noPluginChats": "Chưa có cuộc trò chuyện nào được phép: hãy cho phép trong Cài đặt → Kênh.",
             "weixin": "WeChat",
             "saved": "Đã lưu",
             "new": "Tác vụ mới",
@@ -4222,6 +4238,7 @@
             },
             "channels": "Kênh",
             "channelsHint": "Các cuộc trò chuyện ở đây tiếp nối cuộc trò chuyện của bot này trong Alma — một ngữ cảnh ở mọi nơi.",
+            "pluginChatsHint": "Các cuộc trò chuyện của plugin giữ một cuộc trò chuyện riêng với bot.",
             "unbind": "Bỏ liên kết",
             "noChannels": "Chưa có cuộc trò chuyện nào — hãy nhắn cho bot Telegram, Discord, Feishu hoặc WeChat trước.",
             "bindById": "Thêm theo ID cuộc trò chuyện…",
@@ -5350,6 +5367,8 @@
     },
     "commandPalette": {
         "openBeside": "Mở bên cạnh",
+        "on": "Bật",
+        "off": "Tắt",
         "removeRecent": "Xoá khỏi lịch sử",
         "placeholder": "Tìm cuộc trò chuyện, tệp, cài đặt, thao tác...",
         "searching": "Đang tìm...",

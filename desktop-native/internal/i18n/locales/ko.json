@@ -1842,7 +1842,22 @@
         },
         "channels": {
             "title": "채널",
-            "showInChatList": "채팅 목록에 채널 채팅 표시"
+            "showInChatList": "채팅 목록에 채널 채팅 표시",
+            "plugin": {
+                "off": "연결하는 플러그인이 실행 중이 아닙니다",
+                "empty": "이 계정으로 메시지를 보내면 채팅이 여기에 나타나 허용할 수 있습니다",
+                "waiting": "허용 대기 중",
+                "private": "개인 채팅",
+                "group": "그룹",
+                "mine": "본인입니다",
+                "mineHint": "봇이 여기에서 자신의 메모리와 작업 공간을 사용합니다. 다른 사람과의 채팅에서는 꺼 두세요",
+                "allow": "허용",
+                "onMention": "멘션될 때 답장",
+                "always": "모든 메시지에 답장",
+                "tools": "여기에서 봇의 도구 사용 허용",
+                "toolsHint": "켜면 이 채팅에 글을 쓰는 누구나 이 컴퓨터에서 명령을 실행하고 파일을 읽게 할 수 있습니다",
+                "noBot": "이 봇은 삭제되었습니다. 다른 봇을 선택하세요"
+            }
         },
         "providers": {
             "title": "Provider",
@@ -3064,6 +3079,7 @@
             "deliverAlma": "결과는 작업의 채팅에 남아요.",
             "chatId": "채팅 ID",
             "noChats": "아직 채팅이 없어요. 봇에게 메시지를 한 번 보내거나 채팅 ID를 입력하세요.",
+            "noPluginChats": "아직 허용된 채팅이 없어요. 설정 → 채널에서 허용하세요.",
             "weixin": "WeChat",
             "saved": "저장했어요",
             "new": "새 작업",
@@ -4260,6 +4276,7 @@
             },
             "channels": "채널",
             "channelsHint": "여기 있는 채팅은 Alma에서 이 봇과 나눈 대화를 이어 가요 — 어디서든 컨텍스트는 하나예요.",
+            "pluginChatsHint": "플러그인의 채팅은 이 봇과 따로 대화를 이어 가요.",
             "unbind": "연결 해제",
             "noChannels": "아직 채팅이 없어요 — 먼저 Telegram, Discord, Feishu 또는 WeChat 봇에게 메시지를 보내세요.",
             "bindById": "채팅 ID로 추가…",
@@ -5392,6 +5409,8 @@
     },
     "commandPalette": {
         "openBeside": "옆에 열기",
+        "on": "켬",
+        "off": "끔",
         "removeRecent": "기록에서 제거",
         "placeholder": "채팅, 파일, 설정, 작업 검색...",
         "searching": "검색 중...",

@@ -1812,7 +1812,22 @@
         },
         "channels": {
             "title": "頻道",
-            "showInChatList": "在工作階段列表中顯示頻道對話"
+            "showInChatList": "在工作階段列表中顯示頻道對話",
+            "plugin": {
+                "off": "連接它的外掛沒有在執行",
+                "empty": "傳一則訊息給這個帳號，聊天就會出現在這裡，等你允許",
+                "waiting": "等你允許",
+                "private": "私訊",
+                "group": "群組",
+                "mine": "這是我",
+                "mineHint": "機器人在這裡會使用它的記憶和工作區。別人的私訊請不要開啟",
+                "allow": "允許",
+                "onMention": "被 @ 時回覆",
+                "always": "每則訊息都回覆",
+                "tools": "允許機器人在這裡使用工具",
+                "toolsHint": "開啟後，在這個聊天裡發言的人都能讓它在這台電腦上執行指令、讀取檔案",
+                "noBot": "這個機器人已被刪除，請重新選擇"
+            }
         },
         "providers": {
             "title": "供應商",
@@ -3016,6 +3031,7 @@
             "deliverAlma": "結果留在任務所在的對話裡。",
             "chatId": "聊天 ID",
             "noChats": "還沒有聊天：先給機器人發一則訊息，或直接填聊天 ID。",
+            "noPluginChats": "還沒有允許任何聊天：先到 設定 → 頻道 允許一個。",
             "weixin": "微信",
             "saved": "已儲存",
             "new": "新增任務",
@@ -4192,6 +4208,7 @@
             },
             "channels": "頻道",
             "channelsHint": "這些工作階段裡的訊息接著 Alma 裡和它的主對話，換頻道也是同一段上下文。",
+            "pluginChatsHint": "外掛頻道的工作階段單獨成一段對話，不接它的主對話。",
             "unbind": "解除綁定",
             "noChannels": "還沒有工作階段——先在 Telegram、Discord、飛書或微信裡給機器人發則訊息。",
             "bindById": "按工作階段 ID 新增…",
@@ -5315,6 +5332,8 @@
     },
     "commandPalette": {
         "openBeside": "在側邊以分割畫面開啟",
+        "on": "開",
+        "off": "關",
         "removeRecent": "從歷史中移除",
         "placeholder": "搜尋對話、檔案、設定、操作…",
         "searching": "搜尋中…",

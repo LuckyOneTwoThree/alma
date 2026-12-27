@@ -1842,7 +1842,22 @@
         },
         "channels": {
             "title": "Channels",
-            "showInChatList": "Show channel chats in the chat list"
+            "showInChatList": "Show channel chats in the chat list",
+            "plugin": {
+                "off": "The plugin that connects this isn't running",
+                "empty": "Send this account a message, and the chat shows up here to be allowed",
+                "waiting": "Waiting for your OK",
+                "private": "Private chat",
+                "group": "Group",
+                "mine": "This is me",
+                "mineHint": "The bot uses its memory and workspace here. Leave it off for anyone else",
+                "allow": "Allow",
+                "onMention": "Replies when mentioned",
+                "always": "Replies to every message",
+                "tools": "Let the bot use tools here",
+                "toolsHint": "Whoever writes in this chat can then have it run commands and read files on this computer",
+                "noBot": "This bot was deleted. Pick another"
+            }
         },
         "providers": {
             "title": "Providers",
@@ -3064,6 +3079,7 @@
             "deliverAlma": "Results stay in the task's chat.",
             "chatId": "Chat ID",
             "noChats": "No chats yet: message the bot once, or type a chat ID.",
+            "noPluginChats": "No chat is allowed yet: allow one in Settings → Channels.",
             "weixin": "WeChat",
             "saved": "Saved",
             "new": "New task",
@@ -4261,6 +4277,7 @@
             },
             "channels": "Channels",
             "channelsHint": "Chats here continue this bot's conversation in Alma — one context everywhere.",
+            "pluginChatsHint": "A plugin's chats keep a conversation of their own with it.",
             "unbind": "Unbind",
             "noChannels": "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first.",
             "bindById": "Add by chat ID…",
@@ -5393,6 +5410,8 @@
     },
     "commandPalette": {
         "openBeside": "Open beside",
+        "on": "On",
+        "off": "Off",
         "removeRecent": "Remove from history",
         "placeholder": "Search threads, files, settings, actions...",
         "searching": "Searching...",

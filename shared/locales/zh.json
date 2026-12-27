@@ -1840,7 +1840,22 @@
         },
         "channels": {
             "title": "渠道",
-            "showInChatList": "在会话列表中显示频道对话"
+            "showInChatList": "在会话列表中显示频道对话",
+            "plugin": {
+                "off": "连接它的插件没有在运行",
+                "empty": "给这个账号发条消息，会话就会出现在这里，等你允许",
+                "waiting": "等你允许",
+                "private": "私聊",
+                "group": "群聊",
+                "mine": "这是我",
+                "mineHint": "机器人在这里会用它的记忆和工作区。别人的私聊请不要打开",
+                "allow": "允许",
+                "onMention": "被 @ 时回复",
+                "always": "每条消息都回复",
+                "tools": "允许机器人在这里使用工具",
+                "toolsHint": "打开后，在这个会话里发言的人都能让它在这台电脑上运行命令、读取文件",
+                "noBot": "这个机器人已被删除，请重新选择"
+            }
         },
         "providers": {
             "title": "提供商",
@@ -3062,6 +3077,7 @@
             "deliverAlma": "结果留在任务所在的对话里。",
             "chatId": "聊天 ID",
             "noChats": "还没有聊天：先给机器人发一条消息，或直接填聊天 ID。",
+            "noPluginChats": "还没有允许任何聊天：先到 设置 → 渠道 允许一个。",
             "weixin": "微信",
             "saved": "已保存",
             "new": "新建任务",
@@ -4259,6 +4275,7 @@
             },
             "channels": "渠道",
             "channelsHint": "这些会话里的消息接着 Alma 里和它的主对话，换渠道也是同一段上下文。",
+            "pluginChatsHint": "插件渠道的会话单独成一段对话，不接它的主对话。",
             "unbind": "解除绑定",
             "noChannels": "还没有会话——先在 Telegram、Discord、飞书或微信里给机器人发条消息。",
             "bindById": "按会话 ID 添加…",
@@ -5391,6 +5408,8 @@
     },
     "commandPalette": {
         "openBeside": "在侧边分屏打开",
+        "on": "开",
+        "off": "关",
         "removeRecent": "从历史中移除",
         "placeholder": "搜索对话、文件、设置、操作...",
         "searching": "搜索中...",
