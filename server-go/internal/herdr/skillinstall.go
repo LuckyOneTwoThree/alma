@@ -483,6 +483,8 @@ const SendSkill = "---\n" +
 	"- Write a fragment: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.\n" +
 	"  Put styles in a `<style>` and code in a `<script>`. Leave the outer\n" +
 	"  background transparent.\n" +
+	"- Let the content set the height, or give it in pixels. Never use `vh` or\n" +
+	"  `dvh` (`height: 100vh`): inline, the page is as tall as what it holds.\n" +
 	"- Take colours from the app so it fits light and dark: `var(--foreground)`,\n" +
 	"  `var(--muted-foreground)`, `var(--background)`, `var(--card)`,\n" +
 	"  `var(--border)`, `var(--primary)`, `var(--chart-1)` to\n" +

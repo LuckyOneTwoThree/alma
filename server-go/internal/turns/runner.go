@@ -375,6 +375,8 @@ var maxGenerationTime = 4 * time.Hour
 const (
 	maxSteps            = 100
 	rowWriteInterval    = time.Second
+	rowWriteIntervalMax = 5 * time.Second
+	rowBytesPerSecond   = 512 << 10
 	activePathRefresh   = 2 * time.Second
 	stepsTimeout        = 5 * time.Second
 	fenceTimeout        = 5 * time.Second
@@ -1103,6 +1105,7 @@ type turn struct {
 	// throttled row writes
 	rowMu               sync.Mutex
 	lastWrite           time.Time
+	lastRowBytes        int           // the last saved row's size (rowInterval)
 	pending             *ai.UIMessage // serialized only when written
 	pendingTimer        *time.Timer
 	latestSnap          *ai.UIMessage // newest snapshot handed to writeStream for latestSnapStorageID
@@ -2872,13 +2875,22 @@ func (t *turn) dirtySnapshotFor(storageID string) *ai.UIMessage {
 	return t.latestSnap
 }
 
+// rowInterval is how long a streaming reply waits before it is saved again. A
+// save writes the whole reply, so a long one is saved less often: about 512 KB
+// a second at most, up to five seconds apart. Until then it is read from the
+// turn itself (OverlayLiveMessages), and a stop or the turn's end saves it at
+// once.
+func rowInterval(lastBytes int) time.Duration {
+	return min(max(rowWriteInterval, time.Duration(lastBytes)*time.Second/rowBytesPerSecond), rowWriteIntervalMax)
+}
+
 func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	t.rowMu.Lock()
 	defer t.rowMu.Unlock()
 	t.latestSnap = msg
 	t.latestSnapStorageID = t.p.ThreadID + "--" + msg.ID
 	t.rowDirty = true
-	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
+	if ended || time.Since(t.lastWrite) >= rowInterval(t.lastRowBytes) {
 		if t.pendingTimer != nil {
 			t.pendingTimer.Stop()
 			t.pendingTimer = nil
@@ -2889,7 +2901,7 @@ func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	}
 	t.pending = msg
 	if t.pendingTimer == nil {
-		remaining := rowWriteInterval - time.Since(t.lastWrite)
+		remaining := rowInterval(t.lastRowBytes) - time.Since(t.lastWrite)
 		t.pendingTimer = time.AfterFunc(remaining, func() {
 			t.rowMu.Lock()
 			defer t.rowMu.Unlock()
@@ -2924,7 +2936,7 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) bool {
 			wrote = true
 		}
 	}
-	t.lastWrite = time.Now()
+	t.lastWrite, t.lastRowBytes = time.Now(), len(body)
 	if wrote && t.latestSnap == msg {
 		t.rowDirty = false
 	}

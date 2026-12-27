@@ -1188,6 +1188,16 @@ func lgSince(ms int64) string {
 
 // ---- dialogs ----
 
+// lgPerkText is an ability in the user's language. The server keeps the
+// English words, which go into the unit's brief; one it doesn't know (an
+// older or a newer server's) is shown as sent.
+func lgPerkText(id, text string) string {
+	if id == "" {
+		return text
+	}
+	return i18n.T("legion.perk.text."+id, text)
+}
+
 // lgDeployDialog is Deploy: the task, then a new commander chat briefed
 // with the squad.
 func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {

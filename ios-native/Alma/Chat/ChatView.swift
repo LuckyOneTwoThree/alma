@@ -956,9 +956,10 @@ struct ChatView: View {
         .environment(lightbox)
         .onAppear { [model] in
             lightbox.gallery = {
-                model.messages.flatMap { $0.parts }
-                    .filter { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") }
-                    .compactMap(\.url)
+                model.messages
+                    .flatMap { MessagePicture.all(of: $0.parts.filter { $0.kind == .file }) }
+                    .flatMap { ImageCache.shared.isMissing($0.url, scope: app.api?.scope) ? $0.parts : [$0.url] }
+                    .filter { !$0.isEmpty }
             }
         }
         .environment(model)

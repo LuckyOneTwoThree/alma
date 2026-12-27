@@ -1629,7 +1629,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			for _, o := range u.PendingPerk.Options {
-				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(o.Text)
+				b := ui.ButtonBase(c.Key("pk-"+o.ID)).FillWidth().Column().AlignItems(ui.Stretch).Gap(3).Padding(10, 12).Radius(9).Border(1, p.Border).Label(lgPerkText(o.ID, o.Text))
 				if b.Hovered() {
 					b.Background(p.Foreground.Alpha(.04)).Border(1, p.Foreground.Alpha(.3))
 				}
@@ -1638,7 +1638,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					b.Scale(.985, .985)
 				}
 				b.Children(func() {
-					ui.Text(c, o.Text).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
+					ui.Text(c, lgPerkText(o.ID, o.Text)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(4)
 					if o.From != "" {
 						g4Xs(c, o.From, p.MutedForeground)
 					}

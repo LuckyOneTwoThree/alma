@@ -456,8 +456,8 @@ private struct UserRow: View {
                 if cite == nil, let reply = message.metadata.replyTo {
                     ReplyQuote(reply: reply)
                 }
-                ForEach(files.filter { ($0.mediaType ?? "").hasPrefix("image/") }) { p in
-                    RemoteImage(url: p.url ?? "", maxHeight: 220)
+                ForEach(MessagePicture.all(of: files)) { p in
+                    RemoteImage(url: p.url, maxHeight: 220, parts: p.parts)
                 }
                 ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
                     ChatFilePart(part: p)
