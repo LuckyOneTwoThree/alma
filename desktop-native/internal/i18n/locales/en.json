@@ -1842,7 +1842,22 @@
         },
         "channels": {
             "title": "Channels",
-            "showInChatList": "Show channel chats in the chat list"
+            "showInChatList": "Show channel chats in the chat list",
+            "plugin": {
+                "off": "The plugin that connects this isn't running",
+                "empty": "Send this account a message, and the chat shows up here to be allowed",
+                "waiting": "Waiting for your OK",
+                "private": "Private chat",
+                "group": "Group",
+                "mine": "This is me",
+                "mineHint": "The bot uses its memory and workspace here. Leave it off for anyone else",
+                "allow": "Allow",
+                "onMention": "Replies when mentioned",
+                "always": "Replies to every message",
+                "tools": "Let the bot use tools here",
+                "toolsHint": "Whoever writes in this chat can then have it run commands and read files on this computer",
+                "noBot": "This bot was deleted. Pick another"
+            }
         },
         "providers": {
             "title": "Providers",
@@ -5392,6 +5407,8 @@
     },
     "commandPalette": {
         "openBeside": "Open beside",
+        "on": "On",
+        "off": "Off",
         "removeRecent": "Remove from history",
         "placeholder": "Search threads, files, settings, actions...",
         "searching": "Searching...",

@@ -212,7 +212,7 @@ import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
 import { installedAgentKinds } from './herdr/installed-agents';
 import type { TaskAgent } from './herdr/task';
-import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
+import { MobileRelayOAuthFlow, escapeHtml, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
@@ -368,7 +368,7 @@ import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEna
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, createLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
-import { listSshConfigHosts } from './remote/sshConfig';
+import { BAD_SSH_TARGET, isSshFlag, listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService, setSnapshotIgnoreModeReader, snapshotIgnoreModeFromSettingsJson } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
@@ -492,6 +492,7 @@ import {
     initializeCapabilitiesCache,
     isCapabilitiesCacheReady,
     calculateCost,
+    calculateCostOfTotals,
     findUserCapabilities,
     acpCatalogCapabilities,
     type ModelCapabilities,
@@ -869,6 +870,7 @@ import {
     setPluginRegistryListener,
 } from './plugins/context';
 import { recordRouteTable, writeRouteTable } from './route-table';
+import { sendToPluginChannel, setChannelBridge } from './plugins/channels';
 import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
 import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
@@ -989,7 +991,7 @@ import {
     generateSummaryText,
     estimateModelMessagesTokens,
     getKeepIndexByTurns,
-    getClearingAwareKeepIndex,
+    getRowsKeepIndex,
     compactionTargetTokenLimit,
     wireToEstimateRatio,
     firstToolCallIdOfKeptTail,
@@ -3632,6 +3634,8 @@ const reportPluginLiveness = (): void => {
     }, 300);
 };
 setPluginRegistryListener(reportPluginLiveness);
+// #382: chats that plugins carry in are the Go server's to answer.
+if (GO_PLUGIN_SET_URL) setChannelBridge(body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/pluginchannel-brain', body));
 // herdr's one-shot socket calls go through the Go server, which writes the
 // request before herdr's first read; herdr's 100ms poll otherwise delayed a
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).
@@ -4150,7 +4154,7 @@ async function goBridgePost(base: string, path: string, body: unknown): Promise<
         headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': GO_BRIDGE_SECRET },
         body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Go bridge ${path}: HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`Go bridge ${path}: HTTP ${res.status}`), { status: res.status });
     return res.json();
 }
 
@@ -10031,7 +10035,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         return rows.reduce(
                             (n, r) =>
                                 n +
-                                calculateCost(
+                                calculateCostOfTotals(
                                     { inputTokens: r.inputTokens, outputTokens: r.outputTokens, cachedInputTokens: r.cachedTokens, cacheWriteInputTokens: r.cacheWriteTokens },
                                     r.model ? this.resolveModelPricing(r.model) : undefined
                                 ).totalCost,
@@ -21440,6 +21444,11 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
         });
         // end go-bridge(weixin brain)
+        // #382: a text the plugin that carries the chat is to send.
+        this.app.post('/__alma_go/pluginchannel-rt', async (req, res) => {
+            if (!authorized(req)) return res.status(403).end();
+            res.json(await sendToPluginChannel(asRecord(req.body)));
+        });
         // go-bridge(threads, B22): the Go server serves GET /api/threads/:id,
         // branch, activate, message rollback and PUT /api/thread-briefs/config.
         // What they need from this process: the active generations, the
@@ -29654,7 +29663,7 @@ ${memoryList}`;
             promptSection(sections, 'skills', () => turnSkillsGoBody(turnSkillsRequest));
             if (!toolsInGoFrame) promptSection(sections, 'guide', () => turnGuideGoBody(guideRequest()));
             promptSection(sections, 'channel', () => turnChannelGoBody(opts?.source));
-            promptSection(sections, 'project', () => projectContextGoBody(threadId));
+            promptSection(sections, 'project', () => projectContextGoBody(threadId, provider?.type === 'acp'));
             promptSection(sections, 'refs', () => turnRefsGoBody(threadId, turn.messages));
             // G7a: Go composes the head from these answers (and turn_tools' guide).
             if (Object.keys(sections).length > 0) {
@@ -29806,7 +29815,7 @@ ${memoryList}`;
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
         try {
-            const projectContext = await buildProjectContext(threadId, goPrompt?.project);
+            const projectContext = await buildProjectContext(threadId, goPrompt?.project, provider?.type === 'acp');
             if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
         } catch (cardErr) {
             console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
@@ -32554,11 +32563,15 @@ ${memoryList}`;
                         );
                         return { kind: 'compacted', messages: sanitizeStatelessResponseMessages(compactionResult.messages), staleSignatures };
                     }
-                    // Compute which UIMessages were compacted with the SAME
-                    // budget-aware algorithm the live compaction used — the
-                    // turn-based split marked a different set of rows than what
-                    // was actually summarized.
-                    const keepStartIndex = getClearingAwareKeepIndex(uiMessagesForCompaction, keepRecentMessages, stepTargetTokenLimit, threadId).index;
+                    // The rows of the turns this compaction summarized, read off
+                    // its own split. A second split priced over the rows alone
+                    // kept more of them than the request did.
+                    const keepStartIndex = getRowsKeepIndex(
+                        uiMessagesForCompaction,
+                        messagesForCompaction,
+                        compactionResult.compactedCount,
+                        turnHistoryModelCount
+                    );
                     const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
                     const compactedMessageIds = compactedUiMessages.map(m => m.id);
 
@@ -39618,6 +39631,9 @@ ${memoryList}`;
             if (!sshTarget || !sshTarget.trim()) {
                 return res.status(400).json({ error: 'sshTarget is required (an ~/.ssh/config alias or user@host)' });
             }
+            if (isSshFlag(sshTarget)) {
+                return res.status(400).json({ error: BAD_SSH_TARGET });
+            }
             const existing = databaseService.getRemoteHostByTarget(sshTarget.trim());
             if (existing) {
                 return res.status(409).json({ error: 'Remote host with this target already exists', host: existing });
@@ -42963,7 +42979,7 @@ ${result.logs}
     <div class="container">
         <div class="icon">${success ? successIcon : errorIcon}</div>
         <h1>${success ? 'Authorization Successful' : 'Authorization Failed'}</h1>
-        <p>${message}</p>
+        <p>${escapeHtml(message)}</p>
         <div class="brand">
             <span class="brand-name">Alma</span>
         </div>
@@ -44909,7 +44925,7 @@ ${result.logs}
                 }
                 const pricing = this.resolveModelPricing(model);
                 if (!pricing) return 0;
-                return calculateCost(
+                return calculateCostOfTotals(
                     {
                         inputTokens: usage.inputTokens ?? 0,
                         outputTokens: usage.outputTokens ?? 0,
@@ -47155,7 +47171,7 @@ Return a JSON array of 4-5 suggestion strings.`;
                     cachedInputTokens: row.cachedTokens,
                     cacheWriteInputTokens: row.cacheWriteTokens,
                 };
-                const costResult = calculateCost(tokenUsage, pricing);
+                const costResult = calculateCostOfTotals(tokenUsage, pricing);
                 const cost = costResult.totalCost;
                 const pricingStatus = pricingCacheReady ? pricingStatusOf(pricing) : 'unknown';
 
