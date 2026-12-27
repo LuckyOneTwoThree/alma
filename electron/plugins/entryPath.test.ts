@@ -2,6 +2,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { pluginEntryPath } from './entryPath';
+import { PluginManifestSchema } from './types';
 
 describe('pluginEntryPath', () => {
     it('keeps ordinary names under the folder', () => {
@@ -27,5 +28,13 @@ describe('pluginEntryPath', () => {
         expect(names).toEqual(['repo-main/..\\..\\x.txt']);
         expect(path.win32.join('C:\\tmp\\p', '..\\..\\x.txt')).toBe('C:\\x.txt');
         expect(() => pluginEntryPath('C:\\tmp\\p', names[0].slice('repo-main/'.length), path.win32)).toThrow('not allowed');
+    });
+});
+
+describe('a plugin id', () => {
+    it('is no folder above the plugins', () => {
+        const ok = (id: string) => PluginManifestSchema.shape.id.safeParse(id).success;
+        expect(['.', '..', '...'].filter(ok)).toEqual([]);
+        expect(['a', 'a.b', '@s/p', '.hidden'].every(ok)).toBe(true);
     });
 });
