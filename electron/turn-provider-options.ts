@@ -64,6 +64,8 @@ export interface TurnProviderOptionsRequest {
         thresholdPercent: number;
         contextWindow: number | null;
         maxOutputTokens: number | null;
+        /** maxOutputTokens is sent as max_tokens (the provider counts it against the window). */
+        maxOutputTokensExplicit: boolean;
     };
     /** settings.imageGen.aspectRatio (read only for a Google image-output model). */
     imageAspectRatio: unknown;
@@ -100,6 +102,7 @@ function wireExact(req: TurnProviderOptionsRequest): boolean {
         Number.isFinite(req.autoCompact.thresholdPercent) &&
         num(req.autoCompact.contextWindow) &&
         num(req.autoCompact.maxOutputTokens) &&
+        typeof req.autoCompact.maxOutputTokensExplicit === 'boolean' &&
         str(r.requested) &&
         str(r.threadEffort) &&
         str(r.projectDefault) &&
@@ -225,6 +228,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
         contextWindow: req.autoCompact.contextWindow ?? undefined,
         thresholdPercent: req.autoCompact.thresholdPercent,
         maxOutputTokens: req.autoCompact.maxOutputTokens ?? undefined,
+        maxOutputTokensExplicit: req.autoCompact.maxOutputTokensExplicit === true,
     });
 
     // Google provider options (for both database providers and plugin providers with google SDK type)
