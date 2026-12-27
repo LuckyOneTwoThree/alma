@@ -4248,6 +4248,7 @@
       },
       "channels": "Kanallar",
       "channelsHint": "Buradaki sohbetler, Alma'da bu botun konuşmasını devam ettirir — her yerde tek bir bağlam.",
+      "pluginChatsHint": "Eklenti sohbetleri botla ayrı bir konuşma sürdürür.",
       "unbind": "Bağlantıyı Kes",
       "noChannels": "Henüz sohbet yok — önce Telegram, Discord, Feishu veya WeChat botuna mesaj gönderin.",
       "bindById": "Sohbet ID'siyle ekle…",

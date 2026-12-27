@@ -4232,6 +4232,7 @@
             },
             "channels": "チャネル",
             "channelsHint": "ここにあるチャットは Alma でのこのボットとの会話の続きになります。どこでも同じコンテキストです。",
+            "pluginChatsHint": "プラグインのチャットでは、このボットとの会話が別に続きます。",
             "unbind": "解除",
             "noChannels": "まだチャットがありません。先に Telegram、Discord、Feishu、WeChat でボットにメッセージを送ってください。",
             "bindById": "チャット ID で追加…",

@@ -151,11 +151,7 @@ func (s *Service) localBroadcast(typ string, data any) {
 	frame.Set("data", data)
 	frame.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 	msg := jsonx.Marshal(frame)
-	// The data as Node would see it (a *jsonx.Object, a map or a struct).
-	var obj *jsonx.Object
-	if v, err := jsonx.Parse(jsonx.Marshal(data)); err == nil {
-		obj, _ = jsonx.AsObject(v)
-	}
+	obj := sideEffectData(typ, data)
 	str := func(k string) string {
 		if obj == nil {
 			return ""
@@ -206,6 +202,31 @@ func (s *Service) localBroadcast(typ string, data any) {
 		return
 	}
 	s.Channel.Broadcast(msg, nil)
+}
+
+// sideEffectData is an event's data as Node would see it (a *jsonx.Object, a
+// map or a struct), for the side effects. Those of a streaming reply's frames
+// look at nothing but the ids, and such a frame can carry a whole tool
+// output: it isn't written and read once more for them.
+func sideEffectData(typ string, data any) *jsonx.Object {
+	if typ == "message_delta" || typ == "subagent_message_delta" {
+		// A turn's jsjson.Object or a *jsonx.Object.
+		if o, ok := data.(interface{ Get(string) (any, bool) }); ok {
+			ids := jsonx.NewObject()
+			for _, k := range []string{"id", "threadId"} {
+				if v, _ := o.Get(k); v != nil {
+					ids.Set(k, v)
+				}
+			}
+			return ids
+		}
+	}
+	v, err := jsonx.Parse(jsonx.Marshal(data))
+	if err != nil {
+		return nil
+	}
+	obj, _ := jsonx.AsObject(v)
+	return obj
 }
 
 // turnEndLocked is the gate of applyThreadSyncSideEffects' turn-end fan-out:

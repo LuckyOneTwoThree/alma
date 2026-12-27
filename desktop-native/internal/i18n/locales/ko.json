@@ -4276,6 +4276,7 @@
             },
             "channels": "채널",
             "channelsHint": "여기 있는 채팅은 Alma에서 이 봇과 나눈 대화를 이어 가요 — 어디서든 컨텍스트는 하나예요.",
+            "pluginChatsHint": "플러그인의 채팅은 이 봇과 따로 대화를 이어 가요.",
             "unbind": "연결 해제",
             "noChannels": "아직 채팅이 없어요 — 먼저 Telegram, Discord, Feishu 또는 WeChat 봇에게 메시지를 보내세요.",
             "bindById": "채팅 ID로 추가…",

@@ -4238,6 +4238,7 @@
             },
             "channels": "Kênh",
             "channelsHint": "Các cuộc trò chuyện ở đây tiếp nối cuộc trò chuyện của bot này trong Alma — một ngữ cảnh ở mọi nơi.",
+            "pluginChatsHint": "Các cuộc trò chuyện của plugin giữ một cuộc trò chuyện riêng với bot.",
             "unbind": "Bỏ liên kết",
             "noChannels": "Chưa có cuộc trò chuyện nào — hãy nhắn cho bot Telegram, Discord, Feishu hoặc WeChat trước.",
             "bindById": "Thêm theo ID cuộc trò chuyện…",

@@ -6,7 +6,8 @@
  * Wire: POST /__alma_go/turn/snapshot {workspacePath, message} answers
  * {snapshot: {id, timestamp, parentId}}, {error} (Go's createSnapshot
  * failed: the caller logs it as its own failure) or {fallback: reason}
- * (nothing was done; the caller snapshots itself).
+ * (nothing was done; the caller snapshots itself). No answer in time counts
+ * as a failure too.
  *
  * A bridge timeout is not "Go is unavailable": Go's handler is wedged on the
  * same path Node would walk, so the caller must not fall back to Node's
@@ -67,6 +68,8 @@ export async function createSnapshotInGo(workspacePath: string, message: string,
             () => new GoSnapshotTimeoutError(`Go snapshot timed out after ${timeoutMs}ms`)
         );
     } catch (error) {
+        // Go took the call and is still reading the folder: a second walk here
+        // would wait on the same files, without a limit (postmortem 691, #585).
         if (isTimeoutError(error)) {
             console.warn('[GoSnapshot] Go snapshot timed out; skipping Node fallback:', error);
             throw error instanceof GoSnapshotTimeoutError ? error : new GoSnapshotTimeoutError(error instanceof Error ? error.message : String(error));

@@ -412,6 +412,7 @@ func msgThousands(n int) string {
 // cp is a compaction inside this reply (cp_inline.go), drawn where it kept
 // the reply from.
 func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, cp *api.Message, streaming, hovered bool) {
+	defer a.msgPassFor(m)() // msg_pass.go
 	d := a.msgDerive(m, streaming)
 	s := a.msgMarkdown(p)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box

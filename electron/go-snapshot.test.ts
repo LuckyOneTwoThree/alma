@@ -70,6 +70,16 @@ describe('go-snapshot (turn begin S2)', () => {
         }
     });
 
+    it('leaves a folder alone that Go gave no answer about', async () => {
+        setGoSnapshot('http://127.0.0.1:1', 'sec');
+        useGoCallFrame(() => Promise.reject(new Error('go_call /__alma_go/turn/snapshot: no answer from Go')));
+        try {
+            await expect(createSnapshotInGo('/w', 'm')).rejects.toThrow('no answer from Go');
+        } finally {
+            useGoCallFrame(null);
+        }
+    });
+
     it('hands a fallback, a bad answer or a failed call back to the caller', async () => {
         for (const [status, answer] of [
             [200, { fallback: 'body' }],

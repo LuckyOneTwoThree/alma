@@ -4274,6 +4274,7 @@
             },
             "channels": "渠道",
             "channelsHint": "这些会话里的消息接着 Alma 里和它的主对话，换渠道也是同一段上下文。",
+            "pluginChatsHint": "插件渠道的会话单独成一段对话，不接它的主对话。",
             "unbind": "解除绑定",
             "noChannels": "还没有会话——先在 Telegram、Discord、飞书或微信里给机器人发条消息。",
             "bindById": "按会话 ID 添加…",

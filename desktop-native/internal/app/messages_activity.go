@@ -693,7 +693,7 @@ const msgMaxPhases = 8
 // ---- the segment ----
 
 func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *msgGroup, live, turnStreaming bool) {
-	msgNoteShells(m) // msg_shellcmd.go: which shell each BashOutput reads
+	a.msgNoteShells(m) // msg_shellcmd.go: which shell each BashOutput reads
 	s := a.msgState()
 	key := fmt.Sprintf("%s-activity-%d", m.ID, g.start)
 	st := s.segs[key]
